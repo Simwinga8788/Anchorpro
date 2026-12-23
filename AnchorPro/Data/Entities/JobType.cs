@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using AnchorPro.Data.Enums;
 
 namespace AnchorPro.Data.Entities
 {
@@ -10,5 +11,8 @@ namespace AnchorPro.Data.Entities
 
         [MaxLength(200)]
         public string? Description { get; set; }
+
+        /// <summary>Structured classification replacing fragile string matching for breakdowns & PM defaults.</summary>
+        public JobTypeCategory Category { get; set; } = JobTypeCategory.General;
     }
 }

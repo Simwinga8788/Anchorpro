@@ -410,11 +410,11 @@ namespace AnchorPro.Data
             {
                 var jobTypes = new[]
                 {
-                    new JobType { Name = "Preventive Maintenance", Description = "Scheduled routine maintenance", TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
-                    new JobType { Name = "Corrective Maintenance", Description = "Repair of broken equipment", TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
-                    new JobType { Name = "Inspection", Description = "Equipment inspection and assessment", TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
-                    new JobType { Name = "Calibration", Description = "Equipment calibration", TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
-                    new JobType { Name = "Emergency Repair", Description = "Urgent breakdown repair", TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" }
+                    new JobType { Name = "Preventive Maintenance", Description = "Scheduled routine maintenance", Category = JobTypeCategory.PreventiveMaintenance, TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
+                    new JobType { Name = "Corrective Maintenance", Description = "Repair of broken equipment", Category = JobTypeCategory.CorrectiveMaintenance, TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
+                    new JobType { Name = "Inspection", Description = "Equipment inspection and assessment", Category = JobTypeCategory.Inspection, TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
+                    new JobType { Name = "Calibration", Description = "Equipment calibration", Category = JobTypeCategory.Inspection, TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" },
+                    new JobType { Name = "Emergency Repair", Description = "Urgent breakdown repair", Category = JobTypeCategory.BreakdownRepair, TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = "System" }
                 };
 
                 context.JobTypes.AddRange(jobTypes);

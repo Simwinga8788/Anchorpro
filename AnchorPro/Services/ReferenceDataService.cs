@@ -94,6 +94,43 @@ namespace AnchorPro.Services
             await context.SaveChangesAsync();
         }
 
+        public async Task<JobType?> UpdateJobTypeAsync(int id, AnchorPro.Data.Models.UpdateJobTypeRequest req, string userId)
+        {
+            using var context = _factory.CreateDbContext();
+            var tenantId = _tenantService.TenantId;
+            var existing = await context.JobTypes.FirstOrDefaultAsync(j => j.Id == id);
+            if (existing == null) return null;
+            if (tenantId.HasValue && existing.TenantId != tenantId)
+                throw new UnauthorizedAccessException("Cannot modify a Job Type belonging to another tenant or global scope.");
+
+            var oldCategory = existing.Category;
+            var oldName = existing.Name;
+
+            if (!string.IsNullOrWhiteSpace(req.Name))
+                existing.Name = req.Name.Trim();
+            existing.Description = req.Description?.Trim();
+            existing.Category = req.Category;
+            existing.UpdatedAt = DateTime.UtcNow;
+            existing.UpdatedBy = userId;
+
+            if (oldCategory != existing.Category || oldName != existing.Name)
+            {
+                context.SystemAuditLogs.Add(new SystemAuditLog
+                {
+                    TenantId = existing.TenantId,
+                    Module = "ReferenceData",
+                    Action = $"JobTypeUpdate_{existing.Id}",
+                    ChangedBy = userId,
+                    OldValue = $"Name={oldName}, Category={oldCategory}",
+                    NewValue = $"Name={existing.Name}, Category={existing.Category}",
+                    Timestamp = DateTime.UtcNow
+                });
+            }
+
+            await context.SaveChangesAsync();
+            return existing;
+        }
+
         public async Task CreateDowntimeCategoryAsync(DowntimeCategory category, string userId)
         {
             using var context = _factory.CreateDbContext();

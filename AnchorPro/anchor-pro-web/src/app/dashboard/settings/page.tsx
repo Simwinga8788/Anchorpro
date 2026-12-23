@@ -11,6 +11,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { useDictionary } from '@/lib/DictionaryContext';
 import { settingsApi, subscriptionsApi, departmentsApi, usersApi, referenceDataApi, tenantsApi, uploadApi } from '@/lib/api';
 import SlideOver from '@/components/SlideOver';
+import { JOB_TYPE_CATEGORIES, parseApiError } from '@/lib/equipmentMeta';
 
 // ─── Toast ────────────────────────────────────────────────────────────────────
 type ToastType = 'success' | 'error' | 'info';
@@ -287,6 +288,7 @@ export default function SettingsPage() {
     allowTechnicianCloseJob: false, maxJobsPerTechnician: '5',
     timezone: 'Africa/Lusaka', dateFormat: 'DD/MM/YYYY',
     workingDaysStart: '07:00', workingDaysEnd: '17:00',
+    defaultPmJobTypeId: '',
   });
   const [savingOp, setSavingOp] = useState(false);
 
@@ -294,6 +296,7 @@ export default function SettingsPage() {
   const [jobTypes, setJobTypes] = useState<any[]>([]);
   const [downtimeCategories, setDowntimeCategories] = useState<any[]>([]);
   const [newJobType, setNewJobType] = useState('');
+  const [newJobTypeCategory, setNewJobTypeCategory] = useState(0);
   const [newDtCat, setNewDtCat] = useState('');
   const [savingJobType, setSavingJobType] = useState(false);
   const [savingDtCat, setSavingDtCat] = useState(false);
@@ -370,6 +373,7 @@ export default function SettingsPage() {
         dateFormat:             g('Op.DateFormat',             p.dateFormat),
         workingDaysStart:       g('Op.WorkingDaysStart',       p.workingDaysStart),
         workingDaysEnd:         g('Op.WorkingDaysEnd',         p.workingDaysEnd),
+        defaultPmJobTypeId:     g('Op.DefaultPmJobTypeId',     ''),
       }));
       setNotifSettings(p => ({
         ...p,
@@ -495,6 +499,7 @@ export default function SettingsPage() {
         ['Op.DateFormat',             opSettings.dateFormat],
         ['Op.WorkingDaysStart',       opSettings.workingDaysStart],
         ['Op.WorkingDaysEnd',         opSettings.workingDaysEnd],
+        ['Op.DefaultPmJobTypeId',     opSettings.defaultPmJobTypeId],
       ];
       for (const [k, v] of entries) await settingsApi.upsert(k, v, '', 'Operational');
       show('Operational settings saved');
@@ -506,12 +511,27 @@ export default function SettingsPage() {
     if (!newJobType.trim()) return;
     setSavingJobType(true);
     try {
-      await referenceDataApi.createJobType({ name: newJobType.trim() });
+      await referenceDataApi.createJobType({ name: newJobType.trim(), category: newJobTypeCategory });
       setNewJobType('');
+      setNewJobTypeCategory(0);
       referenceDataApi.getJobTypes().then(setJobTypes).catch(() => {});
       show('Job type added');
-    } catch (e: any) { show(e.message || 'Failed', 'error'); }
+    } catch (e: any) { show(parseApiError(e).message || 'Failed', 'error'); }
     finally { setSavingJobType(false); }
+  };
+
+  const handleUpdateJobTypeCategory = async (jt: any, category: number) => {
+    try {
+      const updated = await referenceDataApi.updateJobType(jt.id, {
+        name: jt.name,
+        description: jt.description,
+        category,
+      });
+      setJobTypes(prev => prev.map(item => item.id === jt.id ? { ...item, category: updated?.category ?? category } : item));
+      show(`Category updated for "${jt.name}" (audited)`);
+    } catch (e: any) {
+      show(parseApiError(e).message || 'Failed to update job type category', 'error');
+    }
   };
 
   const handleAddDtCat = async () => {
@@ -967,6 +987,15 @@ export default function SettingsPage() {
                 <input className="form-input" type="number" min="1" value={opSettings.lowStockThreshold}
                   onChange={e => setOpSettings(s => ({ ...s, lowStockThreshold: e.target.value }))} />
               </FormRow>
+              <FormRow label="Default Preventive Maintenance Job Type" hint="Deterministic default used when generating PM Job Cards">
+                <select className="form-select" value={opSettings.defaultPmJobTypeId}
+                  onChange={e => setOpSettings(s => ({ ...s, defaultPmJobTypeId: e.target.value }))}>
+                  <option value="">Auto (First Preventive Maintenance Category)</option>
+                  {jobTypes.map((jt: any) => (
+                    <option key={jt.id} value={String(jt.id)}>{jt.name}</option>
+                  ))}
+                </select>
+              </FormRow>
             </div>
           </SectionCard>
         </div>
@@ -974,29 +1003,53 @@ export default function SettingsPage() {
 
       // ── Job Types ──────────────────────────────────────────────────────────
       case 'jobtypes': return (
-        <div className="settings-grid-2" style={{ gap: 20 }}>
-          <SectionCard title="Job Types" subtitle="Categories available when creating job cards" icon={<Settings size={16} />}>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-              <input className="form-input" style={{ flex: 1 }} placeholder="New job type..." value={newJobType}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <SectionCard title="Job Types & Classifications" subtitle="Structured categories drive breakdown/MTTR reporting and deterministic PM generation (category edits are audited)" icon={<Settings size={16} />}>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+              <input className="form-input" style={{ flex: '1 1 160px' }} placeholder="New job type..." value={newJobType}
                 onChange={e => setNewJobType(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddJobType()} />
+              <select className="form-select" style={{ width: 'auto', minWidth: 165 }} value={newJobTypeCategory}
+                onChange={e => setNewJobTypeCategory(Number(e.target.value))}>
+                {JOB_TYPE_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
               <button className="btn btn-primary btn-sm" disabled={savingJobType || !newJobType.trim()} onClick={handleAddJobType}>
                 {savingJobType ? <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> : <Plus size={13} />}
               </button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {jobTypes.length === 0 ? (
                 <div style={{ color: 'var(--text-muted)', fontSize: 12, fontStyle: 'italic', textAlign: 'center', padding: '20px 0' }}>No job types yet</div>
-              ) : jobTypes.map((jt: any) => (
-                <div key={jt.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: 7, background: 'var(--bg-hover)', border: '1px solid var(--border-subtle)' }}>
-                  <span style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 500 }}>{jt.name}</span>
-                  <button onClick={() => handleDeleteJobType(jt.id)}
-                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4, borderRadius: 4, transition: 'color 0.15s' }}
-                    onMouseEnter={e => e.currentTarget.style.color = 'var(--accent-rose)'}
-                    onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))}
+              ) : jobTypes.map((jt: any) => {
+                const isGlobal = jt.tenantId === null || jt.tenantId === undefined;
+                return (
+                  <div key={jt.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 12px', borderRadius: 7, background: 'var(--bg-hover)', border: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
+                    <div style={{ minWidth: 120, flex: 1 }}>
+                      <span style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>{jt.name}</span>
+                      {isGlobal && <span className="badge badge-muted" style={{ marginLeft: 6, fontSize: 10 }}>Global</span>}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <select
+                        className="form-select"
+                        style={{ minHeight: 30, padding: '4px 8px', fontSize: 12, width: 'auto' }}
+                        value={jt.category ?? 0}
+                        disabled={!isAdmin || isGlobal}
+                        title={isGlobal ? 'Global default job type' : 'Change structured job type category (audited)'}
+                        onChange={e => handleUpdateJobTypeCategory(jt, Number(e.target.value))}
+                      >
+                        {JOB_TYPE_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                      </select>
+                      {!isGlobal && (
+                        <button onClick={() => handleDeleteJobType(jt.id)}
+                          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4, borderRadius: 4, transition: 'color 0.15s' }}
+                          onMouseEnter={e => e.currentTarget.style.color = 'var(--accent-rose)'}
+                          onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </SectionCard>
 

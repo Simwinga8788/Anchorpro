@@ -103,14 +103,31 @@ namespace AnchorPro.Controllers
         public class UpdateJobStatusRequest
         {
             public JobStatus Status { get; set; }
+            public decimal? CompletionMeterReading { get; set; }
+            public bool ConfirmEstimatedBaseline { get; set; } = false;
         }
 
         [HttpPatch("{id}/status")]
         public async Task<ActionResult> UpdateStatus(int id, [FromBody] UpdateJobStatusRequest req)
         {
             var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "API_User";
-            await _jobService.UpdateJobStatusAsync(id, req.Status, userId);
-            return NoContent();
+            try
+            {
+                await _jobService.UpdateJobStatusAsync(id, req.Status, userId, req.CompletionMeterReading, req.ConfirmEstimatedBaseline);
+                return NoContent();
+            }
+            catch (AnchorPro.Data.Models.UnprocessableDomainException ex)
+            {
+                return UnprocessableEntity(new { message = ex.Message, code = ex.Code, details = ex.Details });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         /// <summary>

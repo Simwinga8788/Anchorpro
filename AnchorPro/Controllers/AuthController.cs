@@ -276,9 +276,9 @@ namespace AnchorPro.Controllers
 
             // Seed starter JobTypes & DowntimeCategories for the new tenant
             _db.JobTypes.AddRange(
-                new JobType { TenantId = tenant.Id, Name = "Preventive Maintenance", Description = "Scheduled servicing & inspection", CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
-                new JobType { TenantId = tenant.Id, Name = "Breakdown Repair", Description = "Unplanned mechanical or electrical repair", CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
-                new JobType { TenantId = tenant.Id, Name = "Component Overhaul", Description = "Major engine, transmission, or hydraulic rebuild", CreatedAt = DateTime.UtcNow, CreatedBy = user.Id }
+                new JobType { TenantId = tenant.Id, Name = "Preventive Maintenance", Description = "Scheduled servicing & inspection", Category = AnchorPro.Data.Enums.JobTypeCategory.PreventiveMaintenance, CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
+                new JobType { TenantId = tenant.Id, Name = "Breakdown Repair", Description = "Unplanned mechanical or electrical repair", Category = AnchorPro.Data.Enums.JobTypeCategory.BreakdownRepair, CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
+                new JobType { TenantId = tenant.Id, Name = "Component Overhaul", Description = "Major engine, transmission, or hydraulic rebuild", Category = AnchorPro.Data.Enums.JobTypeCategory.ComponentOverhaul, CreatedAt = DateTime.UtcNow, CreatedBy = user.Id }
             );
             _db.DowntimeCategories.AddRange(
                 new DowntimeCategory { TenantId = tenant.Id, Name = "Mechanical Breakdown", IsPaidTime = false, CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },

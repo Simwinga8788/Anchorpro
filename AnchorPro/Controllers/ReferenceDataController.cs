@@ -67,11 +67,28 @@ namespace AnchorPro.Controllers
         }
 
         [HttpPost("jobtypes")]
+        [Authorize(Roles = "Admin,Supervisor,Planner")]
         public async Task<ActionResult> CreateJobType([FromBody] JobType item)
         {
             var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "API_User";
             await _refService.CreateJobTypeAsync(item, userId);
             return Ok(item);
+        }
+
+        [HttpPut("jobtypes/{id:int}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult> UpdateJobType(int id, [FromBody] AnchorPro.Data.Models.UpdateJobTypeRequest req)
+        {
+            var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "API_User";
+            try
+            {
+                var updated = await _refService.UpdateJobTypeAsync(id, req, userId);
+                return updated == null ? NotFound(new { message = $"Job type #{id} not found." }) : Ok(updated);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return StatusCode(403, new { message = ex.Message });
+            }
         }
 
         [HttpPost("downtimecategories")]

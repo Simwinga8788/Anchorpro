@@ -418,7 +418,8 @@ export const jobCardsApi = {
   create:           (data: any)           => apiPost<any>('/api/jobcards', data),
   update:           (id: number, data: any) => apiPut<any>(`/api/jobcards/${id}`, data),
   delete:           (id: number)          => apiDelete(`/api/jobcards/${id}`),
-  updateStatus:     (id: number, status: any) => apiPatch<any>(`/api/jobcards/${id}/status`, { status }),
+  updateStatus:     (id: number, status: any, opts?: { completionMeterReading?: number; confirmEstimatedBaseline?: boolean }) =>
+    apiPatch<any>(`/api/jobcards/${id}/status`, { status, ...(opts || {}) }),
   assign:           (id: number, data: any)   => apiPost<any>(`/api/jobcards/${id}/assign`, data),
   checkConflicts:   (id: number, techId: string, start: string, end: string) =>
     apiFetch<any>(`/api/jobcards/${id}/conflicts?technicianId=${techId}&startDate=${start}&endDate=${end}`),
@@ -443,12 +444,38 @@ export const jobTasksApi = {
 
 // ─── Equipment API ── /api/equipment ───────────────────────────────────────────
 export const equipmentApi = {
-  getAll:    ()                        => apiFetch<any[]>('/api/equipment'),
-  getById:   (id: number)              => apiFetch<any>(`/api/equipment/${id}`),
-  getHistory:(id: number)              => apiFetch<any[]>(`/api/equipment/${id}/history`),
-  create:    (data: any)               => apiPost<any>('/api/equipment', data),
-  update:    (id: number, data: any)   => apiPut<any>(`/api/equipment/${id}`, data),
-  delete:    (id: number)              => apiDelete(`/api/equipment/${id}`),
+  getAll:               ()                              => apiFetch<any[]>('/api/equipment'),
+  getRegistry:          (includeDecommissioned = false) => apiFetch<any[]>(`/api/equipment/registry?includeDecommissioned=${includeDecommissioned}`),
+  getById:              (id: number)                    => apiFetch<any>(`/api/equipment/${id}`),
+  getDossier:           (id: number, period = '90d')    => apiFetch<any>(`/api/equipment/${id}/dossier?period=${period}`),
+  getHistory:           (id: number)                    => apiFetch<any[]>(`/api/equipment/${id}/history`),
+  create:               (data: any)                     => apiPost<any>('/api/equipment', data),
+  update:               (id: number, data: any)         => apiPut<any>(`/api/equipment/${id}`, data),
+  delete:               (id: number)                    => apiDelete(`/api/equipment/${id}`),
+  decommission:         (id: number, reason: string)    => apiPost<any>(`/api/equipment/${id}/decommission`, { reason }),
+  reactivate:           (id: number)                    => apiPost<any>(`/api/equipment/${id}/reactivate`, {}),
+
+  // Audited Meter Readings
+  getMeterReadings:     (id: number, limit = 100)       => apiFetch<any[]>(`/api/equipment/${id}/meter-readings?limit=${limit}`),
+  recordMeterReading:   (id: number, data: any)         => apiPost<any>(`/api/equipment/${id}/meter-readings`, data),
+
+  // Components & Physical Unit Lineage
+  getComponents:        (id: number)                    => apiFetch<any[]>(`/api/equipment/${id}/components`),
+  createComponent:      (id: number, data: any)         => apiPost<any>(`/api/equipment/${id}/components`, data),
+  seedStandardComponents:(id: number)                   => apiPost<any[]>(`/api/equipment/${id}/components/seed-standard`, {}),
+  updateComponent:      (id: number, compId: number, data: any) => apiPut<any>(`/api/equipment/${id}/components/${compId}`, data),
+  replaceComponentUnit: (id: number, compId: number, data: any) => apiPost<any>(`/api/equipment/${id}/components/${compId}/replace-unit`, data),
+  getComponentHistory:  (id: number, compId: number)    => apiFetch<any[]>(`/api/equipment/${id}/components/${compId}/history`),
+  logComponentHistory:  (id: number, compId: number, data: any) => apiPost<any>(`/api/equipment/${id}/components/${compId}/history`, data),
+  getUnitHistory:       (unitId: number)                => apiFetch<any[]>(`/api/equipment/component-units/${unitId}/history`),
+
+  // Preventive Maintenance Plans
+  getMaintenancePlans:  (id: number)                    => apiFetch<any[]>(`/api/equipment/${id}/maintenance-plans`),
+  createMaintenancePlan:(id: number, data: any)         => apiPost<any>(`/api/equipment/${id}/maintenance-plans`, data),
+  updateMaintenancePlan:(id: number, planId: number, data: any) => apiPut<any>(`/api/equipment/${id}/maintenance-plans/${planId}`, data),
+  toggleMaintenancePlan:(id: number, planId: number, isActive: boolean) => apiPatch<any>(`/api/equipment/${id}/maintenance-plans/${planId}/toggle?isActive=${isActive}`, {}),
+  deleteMaintenancePlan:(id: number, planId: number)    => apiDelete(`/api/equipment/${id}/maintenance-plans/${planId}`),
+  generateMaintenanceJob:(planId: number)               => apiPost<any>(`/api/equipment/maintenance-plans/${planId}/generate-job`, {}),
 };
 
 // ─── Inventory API ── /api/inventory ───────────────────────────────────────────
@@ -635,6 +662,7 @@ export const referenceDataApi = {
   getContracts:           ()           => apiFetch<any[]>('/api/referencedata/contracts'),
   getTechnicians:         ()           => apiFetch<any[]>('/api/referencedata/technicians'),
   createJobType:          (data: any)  => apiPost<any>('/api/referencedata/jobtypes', data),
+  updateJobType:          (id: number, data: any) => apiPut<any>(`/api/referencedata/jobtypes/${id}`, data),
   createDowntimeCategory: (data: any)  => apiPost<any>('/api/referencedata/downtimecategories', data),
   deleteJobType:          (id: number) => apiDelete(`/api/referencedata/jobtypes/${id}`),
   deleteDowntimeCategory: (id: number) => apiDelete(`/api/referencedata/downtimecategories/${id}`),

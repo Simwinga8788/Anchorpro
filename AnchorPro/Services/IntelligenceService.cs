@@ -131,7 +131,7 @@ namespace AnchorPro.Services
                 {
                     j.EquipmentId,
                     EquipmentName = j.Equipment != null ? j.Equipment.Name : "Unknown",
-                    TypeName = j.JobType != null ? j.JobType.Name : "",
+                    TypeCategory = j.JobType != null ? j.JobType.Category : JobTypeCategory.General,
                     j.ActualStartDate,
                     j.ActualEndDate,
                     j.TotalCost
@@ -140,13 +140,18 @@ namespace AnchorPro.Services
 
             var report = data
                 .GroupBy(j => new { j.EquipmentId, j.EquipmentName })
-                .Select(g => new AssetPerformanceReport
+                .Select(g =>
                 {
-                    EquipmentId = g.Key.EquipmentId,
-                    EquipmentName = g.Key.EquipmentName,
-                    TotalMaintenanceCost = g.Sum(j => j.TotalCost),
-                    FailureCount = g.Count(j => j.TypeName.Contains("Corrective") || j.TypeName.Contains("Emergency")),
-                    MTTR = g.Any() ? g.Average(j => j.ActualStartDate.HasValue && j.ActualEndDate.HasValue ? (j.ActualEndDate.Value - j.ActualStartDate.Value).TotalHours : 0) : 0
+                    var breakdowns = g.Where(j => j.TypeCategory == JobTypeCategory.BreakdownRepair || j.TypeCategory == JobTypeCategory.CorrectiveMaintenance).ToList();
+                    var validMttr = breakdowns.Where(j => j.ActualStartDate.HasValue && j.ActualEndDate.HasValue && j.ActualEndDate >= j.ActualStartDate).ToList();
+                    return new AssetPerformanceReport
+                    {
+                        EquipmentId = g.Key.EquipmentId,
+                        EquipmentName = g.Key.EquipmentName,
+                        TotalMaintenanceCost = g.Sum(j => j.TotalCost),
+                        FailureCount = breakdowns.Count,
+                        MTTR = validMttr.Any() ? validMttr.Average(j => (j.ActualEndDate!.Value - j.ActualStartDate!.Value).TotalHours) : 0
+                    };
                 })
                 .ToList();
 

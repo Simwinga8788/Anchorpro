@@ -47,7 +47,10 @@ function DashboardInner({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const meta = pageTitles[pathname] ?? { title: 'Dashboard', breadcrumb: 'Anchor Pro' };
+  const meta = pageTitles[pathname]
+    ?? (pathname?.startsWith('/dashboard/assets/') ? { title: 'Equipment 360° Dossier', breadcrumb: 'Operations' }
+    : pathname?.startsWith('/dashboard/jobs/') ? { title: 'Job Card Detail', breadcrumb: 'Operations' }
+    : { title: 'Dashboard', breadcrumb: 'Anchor Pro' });
 
   return (
     <RouteGuard>

@@ -15,6 +15,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public bool IgnoreTenantFilter { get; set; }
 
     public DbSet<Entities.Equipment> Equipment { get; set; }
+    public DbSet<Entities.EquipmentComponent> EquipmentComponents { get; set; }
+    public DbSet<Entities.ComponentUnit> ComponentUnits { get; set; }
+    public DbSet<Entities.ComponentHistoryRecord> ComponentHistoryRecords { get; set; }
+    public DbSet<Entities.EquipmentMeterReading> EquipmentMeterReadings { get; set; }
+    public DbSet<Entities.MaintenancePlan> MaintenancePlans { get; set; }
     public DbSet<Entities.JobType> JobTypes { get; set; }
     public DbSet<Entities.DowntimeCategory> DowntimeCategories { get; set; }
     public DbSet<Entities.JobCard> JobCards { get; set; }
@@ -115,6 +120,196 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         // SystemSetting Configuration
         builder.Entity<SystemSetting>().HasQueryFilter(s => IgnoreTenantFilter || s.TenantId == CurrentTenantId);
         builder.Entity<SystemSetting>().HasIndex(s => new { s.TenantId, s.Key }).IsUnique();
+
+        // ── Phase 1: Equipment & Asset Management Configuration ───────────────
+        builder.Entity<Equipment>(entity =>
+        {
+            entity.Property<uint>("xmin").IsRowVersion();
+            entity.Property(e => e.MeterUnit).HasDefaultValue("Hours");
+            entity.Property(e => e.CurrentOperatingHours).HasPrecision(12, 2);
+            entity.Property(e => e.LatestRawMeterReading).HasPrecision(12, 2);
+            entity.Property(e => e.MeterOffsetHours).HasPrecision(12, 2);
+            entity.Property(e => e.ScheduledHoursPerDay).HasPrecision(5, 2);
+
+            entity.HasOne(e => e.Customer)
+                .WithMany()
+                .HasForeignKey(e => e.CustomerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(e => new { e.TenantId, e.FleetNumber })
+                .IsUnique()
+                .HasFilter("\"FleetNumber\" IS NOT NULL")
+                .HasDatabaseName("UX_Equipment_Tenant_FleetNumber");
+
+            entity.HasIndex(e => new { e.TenantId, e.Status })
+                .HasDatabaseName("IX_Equipment_Tenant_Status");
+
+            entity.HasIndex(e => e.CustomerId)
+                .HasDatabaseName("IX_Equipment_CustomerId");
+        });
+
+        builder.Entity<ComponentUnit>(entity =>
+        {
+            entity.Property(u => u.HoursAtLastInstall).HasPrecision(12, 2);
+            entity.HasIndex(u => new { u.TenantId, u.SerialNumber })
+                .HasDatabaseName("IX_ComponentUnits_Tenant_Serial");
+        });
+
+        builder.Entity<EquipmentComponent>(entity =>
+        {
+            entity.Property(c => c.ExpectedLifeHours).HasPrecision(12, 2);
+            entity.Property(c => c.InstalledAtEquipmentHours).HasPrecision(12, 2);
+
+            entity.HasOne(c => c.Equipment)
+                .WithMany(e => e.Components)
+                .HasForeignKey(c => c.EquipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(c => c.ParentComponent)
+                .WithMany(c => c.ChildComponents)
+                .HasForeignKey(c => c.ParentComponentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(c => c.CurrentUnit)
+                .WithOne(u => u.ActivePosition)
+                .HasForeignKey<EquipmentComponent>(c => c.CurrentUnitId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(c => c.CurrentUnitId)
+                .IsUnique()
+                .HasFilter("\"CurrentUnitId\" IS NOT NULL")
+                .HasDatabaseName("UX_EquipmentComponents_CurrentUnitId");
+
+            entity.HasIndex(c => new { c.TenantId, c.EquipmentId, c.PositionCode })
+                .IsUnique()
+                .HasFilter("\"PositionCode\" IS NOT NULL")
+                .HasDatabaseName("UX_EquipmentComponents_Tenant_Equip_PosCode");
+
+            entity.HasIndex(c => new { c.TenantId, c.EquipmentId })
+                .HasDatabaseName("IX_EquipmentComponents_Tenant_Equipment");
+
+            entity.HasIndex(c => c.ParentComponentId)
+                .HasDatabaseName("IX_EquipmentComponents_ParentComponentId");
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_EquipmentComponents_NotSelfParent",
+                "\"ParentComponentId\" IS NULL OR \"ParentComponentId\" <> \"Id\""));
+        });
+
+        builder.Entity<ComponentHistoryRecord>(entity =>
+        {
+            entity.Property(h => h.EquipmentHoursAtEvent).HasPrecision(12, 2);
+            entity.Property(h => h.UnitHoursAtEvent).HasPrecision(12, 2);
+            entity.Property(h => h.Cost).HasPrecision(18, 2);
+
+            entity.HasOne(h => h.EquipmentComponent)
+                .WithMany(c => c.HistoryRecords)
+                .HasForeignKey(h => h.EquipmentComponentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(h => h.Equipment)
+                .WithMany(e => e.ComponentHistoryRecords)
+                .HasForeignKey(h => h.EquipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(h => h.ComponentUnit)
+                .WithMany(u => u.HistoryRecords)
+                .HasForeignKey(h => h.ComponentUnitId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(h => h.ReplacedByComponentUnit)
+                .WithMany()
+                .HasForeignKey(h => h.ReplacedByComponentUnitId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(h => h.JobCard)
+                .WithMany()
+                .HasForeignKey(h => h.JobCardId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(h => new { h.TenantId, h.EquipmentComponentId, h.EventDate })
+                .HasDatabaseName("IX_ComponentHistory_Tenant_Component_Date");
+
+            entity.HasIndex(h => new { h.TenantId, h.ComponentUnitId, h.EventDate })
+                .HasDatabaseName("IX_ComponentHistory_Tenant_Unit_Date");
+
+            entity.HasIndex(h => new { h.TenantId, h.EquipmentId })
+                .HasDatabaseName("IX_ComponentHistory_Tenant_Equipment");
+        });
+
+        builder.Entity<EquipmentMeterReading>(entity =>
+        {
+            entity.Property(r => r.RawMeterReading).HasPrecision(12, 2);
+            entity.Property(r => r.AppliedMeterOffsetHours).HasPrecision(12, 2);
+            entity.Property(r => r.CumulativeEquipmentHours).HasPrecision(12, 2);
+            entity.Property(r => r.PreviousCumulativeHours).HasPrecision(12, 2);
+            entity.Property(r => r.DeltaHours).HasPrecision(12, 2);
+
+            entity.HasOne(r => r.Equipment)
+                .WithMany(e => e.MeterReadings)
+                .HasForeignKey(r => r.EquipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.CorrectsReading)
+                .WithMany()
+                .HasForeignKey(r => r.CorrectsReadingId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(r => r.JobCard)
+                .WithMany()
+                .HasForeignKey(r => r.JobCardId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(r => new { r.TenantId, r.EquipmentId, r.RecordedAt, r.Id })
+                .HasDatabaseName("IX_MeterReadings_Tenant_Equipment_RecordedAt");
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_MeterReadings_NonNegative",
+                "\"RawMeterReading\" >= 0 AND \"CumulativeEquipmentHours\" >= 0"));
+        });
+
+        builder.Entity<MaintenancePlan>(entity =>
+        {
+            entity.Property<uint>("xmin").IsRowVersion();
+            entity.Property(p => p.IntervalHours).HasPrecision(12, 2);
+            entity.Property(p => p.WarningThresholdHours).HasPrecision(12, 2);
+            entity.Property(p => p.LastServicedHours).HasPrecision(12, 2);
+            entity.Property(p => p.NextDueHours).HasPrecision(12, 2);
+            entity.Property(p => p.EstimatedLaborHours).HasPrecision(18, 2);
+
+            entity.HasOne(p => p.Equipment)
+                .WithMany(e => e.MaintenancePlans)
+                .HasForeignKey(p => p.EquipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(p => p.EquipmentComponent)
+                .WithMany(c => c.MaintenancePlans)
+                .HasForeignKey(p => p.EquipmentComponentId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(p => p.DefaultJobType)
+                .WithMany()
+                .HasForeignKey(p => p.DefaultJobTypeId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(p => p.ActiveJobCard)
+                .WithMany()
+                .HasForeignKey(p => p.ActiveJobCardId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(p => p.LastCompletedJobCard)
+                .WithMany()
+                .HasForeignKey(p => p.LastCompletedJobCardId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(p => new { p.TenantId, p.EquipmentId, p.IsActive })
+                .HasDatabaseName("IX_MaintenancePlans_Tenant_Equipment_Active");
+
+            entity.HasIndex(p => p.ActiveJobCardId)
+                .IsUnique()
+                .HasFilter("\"ActiveJobCardId\" IS NOT NULL")
+                .HasDatabaseName("UX_MaintenancePlans_ActiveJobCardId");
+        });
     }
 
     private void SetTenantFilter<T>(ModelBuilder builder) where T : BaseEntity

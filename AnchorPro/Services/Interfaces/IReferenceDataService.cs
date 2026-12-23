@@ -1,4 +1,5 @@
 using AnchorPro.Data.Entities;
+using AnchorPro.Data.Models;
 using AnchorPro.Data;
 
 namespace AnchorPro.Services.Interfaces
@@ -13,6 +14,7 @@ namespace AnchorPro.Services.Interfaces
         Task<List<ApplicationUser>> GetTechniciansAsync();
 
         Task CreateJobTypeAsync(JobType jobType, string userId);
+        Task<JobType?> UpdateJobTypeAsync(int id, UpdateJobTypeRequest req, string userId);
         Task CreateDowntimeCategoryAsync(DowntimeCategory category, string userId);
 
         Task DeleteJobTypeAsync(int id);

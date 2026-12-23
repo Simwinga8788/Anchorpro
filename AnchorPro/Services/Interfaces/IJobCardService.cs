@@ -11,7 +11,7 @@ namespace AnchorPro.Services.Interfaces
         Task CreateJobCardAsync(JobCard jobCard, string userId);
         Task UpdateJobCardAsync(JobCard jobCard, string userId);
         Task DeleteJobCardAsync(int id);
-        Task UpdateJobStatusAsync(int jobCardId, JobStatus status, string userId);
+        Task UpdateJobStatusAsync(int jobCardId, JobStatus status, string userId, decimal? completionMeterReading = null, bool confirmEstimatedBaseline = false);
         Task<List<SystemAuditLog>> GetJobHistoryAsync(int jobCardId);
         Task AssignTechnicianAsync(int jobCardId, string? technicianId, DateTime? scheduledStart = null, DateTime? scheduledEnd = null);
         Task<AnchorPro.Data.Models.SchedulingConflict> CheckScheduleConflictsAsync(int jobCardId, string technicianId, DateTime startDate, DateTime? endDate);

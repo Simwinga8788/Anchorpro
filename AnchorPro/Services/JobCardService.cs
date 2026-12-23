@@ -12,13 +12,20 @@ namespace AnchorPro.Services
         private readonly IInventoryService _inventoryService;
         private readonly IEmailService _emailService;
         private readonly ISettingsService _settingsService;
+        private readonly IEquipmentAssetService _equipmentAssetService;
 
-        public JobCardService(IDbContextFactory<ApplicationDbContext> factory, IInventoryService inventoryService, IEmailService emailService, ISettingsService settingsService)
+        public JobCardService(
+            IDbContextFactory<ApplicationDbContext> factory,
+            IInventoryService inventoryService,
+            IEmailService emailService,
+            ISettingsService settingsService,
+            IEquipmentAssetService equipmentAssetService)
         {
             _factory = factory;
             _inventoryService = inventoryService;
             _emailService = emailService;
             _settingsService = settingsService;
+            _equipmentAssetService = equipmentAssetService;
         }
 
         public async Task<List<JobCard>> GetAllJobCardsAsync()
@@ -164,7 +171,7 @@ namespace AnchorPro.Services
             }
         }
 
-        public async Task UpdateJobStatusAsync(int jobCardId, JobStatus status, string userId)
+        public async Task UpdateJobStatusAsync(int jobCardId, JobStatus status, string userId, decimal? completionMeterReading = null, bool confirmEstimatedBaseline = false)
         {
             using var context = _factory.CreateDbContext();
             var job = await context.JobCards
@@ -179,6 +186,13 @@ namespace AnchorPro.Services
                 if (status == JobStatus.Completed && job.JobTasks.Any(t => !t.IsCompleted))
                 {
                     throw new InvalidOperationException("All tasks must be completed before finishing the job.");
+                }
+
+                // Phase 1 PM Lifecycle Hook (validates completion meter baseline BEFORE persisting status change)
+                if (status == JobStatus.Completed || status == JobStatus.Cancelled)
+                {
+                    await _equipmentAssetService.HandleJobStatusTransitionForPmAsync(
+                        context, job, status, userId, completionMeterReading, confirmEstimatedBaseline);
                 }
 
                 // Logic: Set Actual timestamps

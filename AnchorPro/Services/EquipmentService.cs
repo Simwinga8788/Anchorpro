@@ -1,5 +1,7 @@
 using AnchorPro.Data;
 using AnchorPro.Data.Entities;
+using AnchorPro.Data.Enums;
+using AnchorPro.Data.Models;
 using AnchorPro.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,6 +25,7 @@ namespace AnchorPro.Services
             using var context = _factory.CreateDbContext();
             return await context.Equipment
                 .Include(e => e.Department)
+                .Include(e => e.Customer)
                 .OrderByDescending(e => e.CreatedAt)
                 .AsNoTracking()
                 .ToListAsync();
@@ -33,12 +36,49 @@ namespace AnchorPro.Services
             using var context = _factory.CreateDbContext();
             return await context.Equipment
                 .Include(e => e.Department)
+                .Include(e => e.Customer)
                 .Include(e => e.JobCards)
                     .ThenInclude(j => j.JobType)
                 .Include(e => e.JobCards)
                     .ThenInclude(j => j.AssignedTechnician)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(e => e.Id == id);
+        }
+
+        private static async Task ValidateEquipmentReferencesAsync(ApplicationDbContext context, Equipment equipment, int? tenantId, int? excludeId = null)
+        {
+            if (equipment.ScheduledHoursPerDay.HasValue && (equipment.ScheduledHoursPerDay.Value <= 0m || equipment.ScheduledHoursPerDay.Value > 24m))
+                throw new ArgumentException("ScheduledHoursPerDay must be greater than 0 and at most 24.");
+
+            if (equipment.YearOfManufacture.HasValue && (equipment.YearOfManufacture.Value < 1950 || equipment.YearOfManufacture.Value > 2100))
+                throw new ArgumentException("YearOfManufacture must be between 1950 and 2100.");
+
+            if (equipment.DepartmentId.HasValue)
+            {
+                var dept = await context.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == equipment.DepartmentId.Value);
+                if (dept == null || (tenantId.HasValue && dept.TenantId != tenantId))
+                    throw new ArgumentException("Selected department does not belong to this tenant.");
+            }
+
+            if (equipment.CustomerId.HasValue)
+            {
+                var cust = await context.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == equipment.CustomerId.Value);
+                if (cust == null || (tenantId.HasValue && cust.TenantId != tenantId))
+                    throw new ArgumentException("Selected customer owner does not belong to this tenant.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(equipment.FleetNumber))
+            {
+                equipment.FleetNumber = equipment.FleetNumber.Trim().ToUpperInvariant();
+                var dupFleet = await context.Equipment.AsNoTracking()
+                    .AnyAsync(e => e.TenantId == tenantId && e.FleetNumber == equipment.FleetNumber && (!excludeId.HasValue || e.Id != excludeId.Value));
+                if (dupFleet)
+                    throw new ConflictDomainException($"Fleet number '{equipment.FleetNumber}' is already assigned to another asset.");
+            }
+            else
+            {
+                equipment.FleetNumber = null;
+            }
         }
 
         public async Task CreateEquipmentAsync(Equipment equipment, string userId)
@@ -49,10 +89,10 @@ namespace AnchorPro.Services
             var user = await context.Users.FindAsync(userId);
             var tenantId = user?.TenantId ?? context.CurrentTenantId;
 
-            // Check subscription limits scoped to this tenant
+            // Check subscription limits scoped to this tenant (exclude decommissioned assets from active cap)
             var currentCount = tenantId.HasValue
-                ? await context.Equipment.CountAsync(e => e.TenantId == tenantId)
-                : await context.Equipment.CountAsync();
+                ? await context.Equipment.CountAsync(e => e.TenantId == tenantId && e.Status != EquipmentStatus.Decommissioned)
+                : await context.Equipment.CountAsync(e => e.Status != EquipmentStatus.Decommissioned);
             var canAdd = await _subscriptionService.CheckLimitAsync("equipment", currentCount, tenantId);
 
             if (!canAdd)
@@ -63,6 +103,14 @@ namespace AnchorPro.Services
                     $"Equipment limit reached. Your current plan allows {maxMsg} equipment. Upgrade your subscription to add more.");
             }
 
+            await ValidateEquipmentReferencesAsync(context, equipment, tenantId);
+
+            if (string.IsNullOrWhiteSpace(equipment.MeterUnit))
+                equipment.MeterUnit = "Hours";
+            if (equipment.CurrentOperatingHours < 0m) equipment.CurrentOperatingHours = 0m;
+            if (equipment.CurrentOperatingHours > 0m && equipment.LatestRawMeterReading == 0m)
+                equipment.LatestRawMeterReading = equipment.CurrentOperatingHours;
+
             // Set Audit Fields
             equipment.TenantId = tenantId;
             equipment.CreatedAt = DateTime.UtcNow;
@@ -70,43 +118,94 @@ namespace AnchorPro.Services
 
             context.Equipment.Add(equipment);
             await context.SaveChangesAsync();
+
+            // If created with an initial operating hour baseline, record an initial audited reading
+            if (equipment.CurrentOperatingHours > 0m)
+            {
+                var recorderName = user != null ? $"{user.FirstName} {user.LastName}".Trim() : "System";
+                if (string.IsNullOrWhiteSpace(recorderName)) recorderName = user?.Email ?? userId;
+                var nowUtc = DateTime.UtcNow;
+                equipment.LastMeterReadingDate = nowUtc;
+                context.EquipmentMeterReadings.Add(new EquipmentMeterReading
+                {
+                    TenantId = tenantId,
+                    EquipmentId = equipment.Id,
+                    RawMeterReading = equipment.LatestRawMeterReading,
+                    AppliedMeterOffsetHours = 0m,
+                    CumulativeEquipmentHours = equipment.CurrentOperatingHours,
+                    PreviousCumulativeHours = 0m,
+                    DeltaHours = equipment.CurrentOperatingHours,
+                    RecordedAt = nowUtc,
+                    RecordedByUserId = userId,
+                    RecordedByName = recorderName,
+                    Source = MeterReadingSource.ManualEntry,
+                    Notes = "Initial operating hours recorded at asset registration",
+                    CreatedAt = nowUtc,
+                    CreatedBy = userId
+                });
+                await context.SaveChangesAsync();
+            }
         }
 
         public async Task UpdateEquipmentAsync(Equipment equipment, string userId)
         {
             using var context = _factory.CreateDbContext();
 
-            // In a disconnected scenario (like a web form), it's safer to fetch, update, and save
-            // to avoid overwriting fields we didn't include in the form or concurrency issues.
             var existing = await context.Equipment.FindAsync(equipment.Id);
+            if (existing == null) return;
 
-            if (existing != null)
+            var tenantId = existing.TenantId ?? context.CurrentTenantId;
+            await ValidateEquipmentReferencesAsync(context, equipment, tenantId, excludeId: existing.Id);
+
+            existing.Name = equipment.Name;
+            existing.FleetNumber = equipment.FleetNumber;
+            existing.Category = equipment.Category;
+            existing.SerialNumber = equipment.SerialNumber;
+            existing.ModelNumber = equipment.ModelNumber;
+            existing.Manufacturer = equipment.Manufacturer;
+            existing.RegistrationNumber = equipment.RegistrationNumber;
+            existing.YearOfManufacture = equipment.YearOfManufacture;
+            existing.Location = equipment.Location;
+            existing.DepartmentId = equipment.DepartmentId;
+            existing.CustomerId = equipment.CustomerId;
+            if (equipment.Status != EquipmentStatus.Decommissioned && existing.Status != EquipmentStatus.Decommissioned)
             {
-                // Map properties (AutoMapper could replace this in larger apps)
-                existing.Name = equipment.Name;
-                existing.SerialNumber = equipment.SerialNumber;
-                existing.ModelNumber = equipment.ModelNumber;
-                existing.Manufacturer = equipment.Manufacturer;
-                existing.Location = equipment.Location;
-                existing.DepartmentId = equipment.DepartmentId;
-
-                // Audit Update
-                existing.UpdatedAt = DateTime.UtcNow;
-                existing.UpdatedBy = userId;
-
-                await context.SaveChangesAsync();
+                existing.Status = equipment.Status;
             }
+            if (equipment.HourlyRate >= 0m) existing.HourlyRate = equipment.HourlyRate;
+            if (!string.IsNullOrWhiteSpace(equipment.MeterUnit)) existing.MeterUnit = equipment.MeterUnit.Trim();
+            existing.ScheduledHoursPerDay = equipment.ScheduledHoursPerDay;
+            existing.Notes = equipment.Notes;
+
+            // Operating hours are NOT silently overwritten via PUT — they are managed via audited meter readings.
+            existing.UpdatedAt = DateTime.UtcNow;
+            existing.UpdatedBy = userId;
+
+            await context.SaveChangesAsync();
         }
 
         public async Task DeleteEquipmentAsync(int id)
         {
             using var context = _factory.CreateDbContext();
             var equipment = await context.Equipment.FindAsync(id);
-            if (equipment != null)
+            if (equipment == null) return;
+
+            // Protect historical records from deletion — require decommissioning when history exists
+            bool hasHistory =
+                await context.JobCards.AnyAsync(j => j.EquipmentId == id) ||
+                await context.EquipmentComponents.AnyAsync(c => c.EquipmentId == id) ||
+                await context.ComponentHistoryRecords.AnyAsync(h => h.EquipmentId == id) ||
+                await context.EquipmentMeterReadings.AnyAsync(r => r.EquipmentId == id) ||
+                await context.MaintenancePlans.AnyAsync(p => p.EquipmentId == id);
+
+            if (hasHistory)
             {
-                context.Equipment.Remove(equipment);
-                await context.SaveChangesAsync();
+                throw new ConflictDomainException(
+                    "Equipment has recorded operational history (job cards, components, meter readings, or maintenance plans) and cannot be permanently deleted. Use Decommission instead to preserve audit lineage.");
             }
+
+            context.Equipment.Remove(equipment);
+            await context.SaveChangesAsync();
         }
 
         public async Task<List<JobCard>> GetEquipmentHistoryAsync(int equipmentId)

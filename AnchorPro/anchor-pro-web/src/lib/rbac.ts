@@ -64,6 +64,14 @@ export function canAccess(
     }
   }
 
+  const assetsPrefix = '/dashboard/assets/';
+  if (route.startsWith(assetsPrefix)) {
+    const segment = route.substring(assetsPrefix.length);
+    if (/^\d+$/.test(segment)) {
+      normalizedRoute = '/dashboard/assets';
+    }
+  }
+
   return allowedRoutes.includes(normalizedRoute);
 }
 

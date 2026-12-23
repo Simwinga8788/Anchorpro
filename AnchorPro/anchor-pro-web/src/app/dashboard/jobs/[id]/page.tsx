@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { parseApiError } from '@/lib/equipmentMeta';
 import {
   ArrowLeft, CheckCircle2, Clock, Plus, Trash2, Users, Calendar,
   DollarSign, Wrench, Tag, Package, AlertTriangle, Upload, ExternalLink,
@@ -137,6 +139,9 @@ export default function JobDetailPage() {
 
   const [savingCore, setSavingCore] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [pmMeterPrompt, setPmMeterPrompt] = useState<any>(null);
+  const [pmCompletionMeter, setPmCompletionMeter] = useState('');
+  const [pmConfirmEstimated, setPmConfirmEstimated] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadJobDetails = async () => {
@@ -274,22 +279,33 @@ export default function JobDetailPage() {
     }
   };
 
-  const handleStatusChange = async (newStatus: number) => {
+  const handleStatusChange = async (newStatus: number, opts?: { completionMeterReading?: number; confirmEstimatedBaseline?: boolean }) => {
     setActionLoading(true);
     try {
       if (newStatus === 3) {
         // Pre-check incomplete tasks
         const pending = (job?.jobTasks || []).filter((t: any) => !t.isCompleted);
         if (pending.length > 0) {
-          alert(`Cannot complete job — ${pending.length} task${pending.length > 1 ? 's' : ''} still pending. Complete all checklist tasks first.`);
+          toast.error(`Cannot complete job — ${pending.length} task${pending.length > 1 ? 's' : ''} still pending. Complete all checklist tasks first.`);
           setActionLoading(false);
           return;
         }
       }
-      await dashboardApi.updateJobStatus(id, newStatus);
+      await jobCardsApi.updateStatus(id, newStatus, opts);
+      setPmMeterPrompt(null);
+      setPmCompletionMeter('');
+      setPmConfirmEstimated(false);
       await loadJobDetails();
+      if (newStatus === 3) toast.success('Job completed successfully.');
     } catch (err: any) {
-      alert('Status change failed: ' + (err.message || err));
+      const parsed = parseApiError(err);
+      if (parsed.code === 'PM_COMPLETION_METER_REQUIRED') {
+        setPmMeterPrompt(parsed.details || { planName: 'Preventive Maintenance Plan' });
+        setPmCompletionMeter(parsed.details?.latestRawMeterReading != null ? String(parsed.details.latestRawMeterReading) : '');
+        setPmConfirmEstimated(false);
+      } else {
+        toast.error('Status change failed: ' + parsed.message);
+      }
     } finally {
       setActionLoading(false);
     }
@@ -546,7 +562,15 @@ export default function JobDetailPage() {
               <span className={`badge ${pc.badge}`}>{pc.label} Priority</span>
             </div>
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
-              Asset: <strong style={{ color: 'var(--text-primary)' }}>{job.equipment?.name || 'Unknown'}</strong> · Type: {job.jobType?.name || '—'}
+              Asset:{' '}
+              {job.equipmentId ? (
+                <Link href={`/dashboard/assets/${job.equipmentId}`} style={{ fontWeight: 600, color: 'var(--accent-blue)', textDecoration: 'none' }}>
+                  {job.equipment?.name || 'View Asset'}
+                </Link>
+              ) : (
+                <strong style={{ color: 'var(--text-primary)' }}>{job.equipment?.name || 'Unknown'}</strong>
+              )}
+              {' '}· Type: {job.jobType?.name || '—'}
             </p>
           </div>
         </div>
@@ -1746,6 +1770,71 @@ export default function JobDetailPage() {
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowRejectReasonModal(false)}>Cancel</button>
                 <button type="submit" className="btn btn-danger btn-sm" disabled={actioningQuote || !rejectReason.trim()}>
                   {actioningQuote ? 'Submitting...' : 'Reject Quote'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PM Completion Meter Verification Modal (Amendment 4) */}
+      {pmMeterPrompt && (
+        <div className="modal-overlay" onClick={() => setPmMeterPrompt(null)}>
+          <div className="modal-content" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2 className="modal-title">Verify PM Completion Meter Reading</h2>
+                <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                  {pmMeterPrompt.planName} · Current: {pmMeterPrompt.currentOperatingHours ?? 0} {pmMeterPrompt.meterUnit || 'Hours'}
+                </div>
+              </div>
+              <button className="modal-close" onClick={() => setPmMeterPrompt(null)}><X size={18} /></button>
+            </div>
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (!pmConfirmEstimated && pmCompletionMeter.trim() !== '') {
+                  handleStatusChange(3, { completionMeterReading: parseFloat(pmCompletionMeter) });
+                } else if (pmConfirmEstimated) {
+                  handleStatusChange(3, { confirmEstimatedBaseline: true });
+                }
+              }}
+              className="modal-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <div className="alert alert-info" style={{ fontSize: 12.5 }}>
+                This work order closes an hour-based Preventive Maintenance cycle. Enter the verified raw gauge reading at completion to schedule the next interval accurately.
+              </div>
+              {!pmConfirmEstimated && (
+                <div className="form-field">
+                  <label className="form-label">Verified Completion Gauge Reading ({pmMeterPrompt.meterUnit || 'Hours'}) *</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    required={!pmConfirmEstimated}
+                    autoFocus
+                    className="form-input"
+                    value={pmCompletionMeter}
+                    onChange={e => setPmCompletionMeter(e.target.value)}
+                  />
+                </div>
+              )}
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={pmConfirmEstimated}
+                  onChange={e => setPmConfirmEstimated(e.target.checked)}
+                  style={{ marginTop: 2, accentColor: 'var(--accent-blue)' }}
+                />
+                <span>
+                  Meter reading unavailable — confirm using last recorded hours ({pmMeterPrompt.currentOperatingHours ?? 0} {pmMeterPrompt.meterUnit || 'Hours'}) as an <strong>Estimated Baseline</strong>.
+                </span>
+              </label>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPmMeterPrompt(null)} disabled={actionLoading}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={actionLoading || (!pmConfirmEstimated && pmCompletionMeter.trim() === '')}>
+                  {actionLoading ? 'Completing…' : 'Complete Job & Advance PM Cycle'}
                 </button>
               </div>
             </form>
