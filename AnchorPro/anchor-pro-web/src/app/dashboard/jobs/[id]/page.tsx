@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { dashboardApi, jobCardsApi, jobTasksApi, uploadApi, procurementApi, financialApi, quotationsApi, settingsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useToast } from '@/components/ui/ToastProvider';
 import { useDictionary } from '@/lib/DictionaryContext';
 import { hasPermission } from '@/lib/rbac';
 import ResponsiveTable from '@/components/ResponsiveTable';
@@ -38,6 +39,7 @@ export default function JobDetailPage() {
   const router = useRouter();
   const { isTechnician, hasRole, user } = useAuth();
   const { t } = useDictionary();
+  const toast = useToast();
   const id = parseInt(params.id as string);
 
   const jobsLabel = t('Job Cards', 'Job Cards');
@@ -246,9 +248,9 @@ export default function JobDetailPage() {
       await quotationsApi.accept(quotation.id);
       await loadJobDetails();
       setShowQuoteModal(false);
-      alert('Quotation accepted! Corresponding invoice has been auto-generated.');
+      toast.success('Quotation accepted — job is authorized for production planning.');
     } catch (err: any) {
-      alert('Failed to accept quotation: ' + err.message);
+      toast.error('Failed to accept quotation: ' + err.message);
     } finally {
       setActioningQuote(false);
     }
@@ -1433,8 +1435,8 @@ export default function JobDetailPage() {
       )}
       {/* ── Quotation Modal ── */}
       {showQuoteModal && quotation && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setShowQuoteModal(false)}>
-          <div className="card-elevated" style={{ width: 500, padding: 24, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => setShowQuoteModal(false)}>
+          <div className="modal-content" style={{ maxWidth: 520, padding: 24, overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
               <div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Quotation Details</div>

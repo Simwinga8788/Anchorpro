@@ -45,21 +45,26 @@ namespace AnchorPro.Services
         {
             using var context = _factory.CreateDbContext();
 
-            // Check subscription limits
-            var currentCount = await context.Equipment.CountAsync();
-            var canAdd = await _subscriptionService.CheckLimitAsync("equipment", currentCount);
-            
+            // Resolve tenant from user first so limits are checked against the true tenant
+            var user = await context.Users.FindAsync(userId);
+            var tenantId = user?.TenantId ?? context.CurrentTenantId;
+
+            // Check subscription limits scoped to this tenant
+            var currentCount = tenantId.HasValue
+                ? await context.Equipment.CountAsync(e => e.TenantId == tenantId)
+                : await context.Equipment.CountAsync();
+            var canAdd = await _subscriptionService.CheckLimitAsync("equipment", currentCount, tenantId);
+
             if (!canAdd)
             {
-                var plan = await _subscriptionService.GetCurrentPlanAsync();
+                var plan = await _subscriptionService.GetCurrentPlanAsync(tenantId);
+                var maxMsg = plan != null ? $"{plan.MaxEquipment}" : "0 (no active subscription)";
                 throw new InvalidOperationException(
-                    $"Equipment limit reached. Your current plan allows {plan?.MaxEquipment} equipment. Upgrade your subscription to add more.");
+                    $"Equipment limit reached. Your current plan allows {maxMsg} equipment. Upgrade your subscription to add more.");
             }
 
             // Set Audit Fields
-            var user = await context.Users.FindAsync(userId);
-            equipment.TenantId = user?.TenantId;
-
+            equipment.TenantId = tenantId;
             equipment.CreatedAt = DateTime.UtcNow;
             equipment.CreatedBy = userId;
 

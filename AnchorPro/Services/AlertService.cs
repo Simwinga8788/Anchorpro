@@ -59,11 +59,12 @@ namespace AnchorPro.Services
                         recipient = tenant?.ContactEmail;
                     }
                 }
-                recipient ??= "management@anchorpro.com";
-
-                await _emailService.SendEmailAsync(recipient,
-                    $"Low Margin Alert: Job #{job.JobNumber}",
-                    $"Job #{job.JobNumber} completed with a margin of {job.ProfitMarginPercent}%.");
+                if (!string.IsNullOrWhiteSpace(recipient))
+                {
+                    await _emailService.SendEmailAsync(recipient,
+                        $"Low Margin Alert: Job #{job.JobNumber}",
+                        $"Job #{job.JobNumber} completed with a margin of {job.ProfitMarginPercent}%.");
+                }
             }
         }
 
@@ -106,11 +107,12 @@ namespace AnchorPro.Services
                             recipient = tenant?.ContactEmail;
                         }
                     }
-                    recipient ??= "ops@anchorpro.com";
-
-                    await _emailService.SendEmailAsync(recipient,
-                        $"Backlog Alert: {tenantJobs.Count} Overdue Jobs",
-                        $"There are currently {tenantJobs.Count} jobs past their scheduled completion date.");
+                    if (!string.IsNullOrWhiteSpace(recipient))
+                    {
+                        await _emailService.SendEmailAsync(recipient,
+                            $"Backlog Alert: {tenantJobs.Count} Overdue Jobs",
+                            $"There are currently {tenantJobs.Count} jobs past their scheduled completion date.");
+                    }
                 }
             }
         }
@@ -140,11 +142,12 @@ namespace AnchorPro.Services
                     recipient = tenant?.ContactEmail;
                 }
             }
-            recipient ??= "ops@anchorpro.com";
-
-            await _emailService.SendEmailAsync(recipient,
-                $"Active Delay Reported: Job #{jobNumber}",
-                $"Technician {technicianName} reported a block on Job #{jobNumber}. Reason: {reason}.");
+            if (!string.IsNullOrWhiteSpace(recipient))
+            {
+                await _emailService.SendEmailAsync(recipient,
+                    $"Active Delay Reported: Job #{jobNumber}",
+                    $"Technician {technicianName} reported a block on Job #{jobNumber}. Reason: {reason}.");
+            }
         }
 
         // ── Persistent alert CRUD ─────────────────────────────────────────────
@@ -155,26 +158,48 @@ namespace AnchorPro.Services
             int page = 1,
             int pageSize = 50)
         {
-            using var context = _factory.CreateDbContext();
-            var q = context.Alerts.AsQueryable();
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                try
+                {
+                    using var context = _factory.CreateDbContext();
+                    var q = context.Alerts.AsNoTracking().AsQueryable();
 
-            if (isRead.HasValue)
-                q = q.Where(a => a.IsRead == isRead.Value);
+                    if (isRead.HasValue)
+                        q = q.Where(a => a.IsRead == isRead.Value);
 
-            if (!string.IsNullOrEmpty(category))
-                q = q.Where(a => a.Category == category);
+                    if (!string.IsNullOrEmpty(category))
+                        q = q.Where(a => a.Category == category);
 
-            return await q
-                .OrderByDescending(a => a.CreatedAt)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync();
+                    return await q
+                        .OrderByDescending(a => a.CreatedAt)
+                        .Skip((page - 1) * pageSize)
+                        .Take(pageSize)
+                        .ToListAsync();
+                }
+                catch (Exception ex) when (attempt == 1 && (ex is TimeoutException || ex.InnerException is TimeoutException || ex.Message.Contains("transient", StringComparison.OrdinalIgnoreCase)))
+                {
+                    await Task.Delay(350);
+                }
+            }
+            return new List<Alert>();
         }
 
         public async Task<int> GetUnreadCountAsync()
         {
-            using var context = _factory.CreateDbContext();
-            return await context.Alerts.CountAsync(a => !a.IsRead);
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                try
+                {
+                    using var context = _factory.CreateDbContext();
+                    return await context.Alerts.AsNoTracking().CountAsync(a => !a.IsRead);
+                }
+                catch (Exception ex) when (attempt == 1 && (ex is TimeoutException || ex.InnerException is TimeoutException || ex.Message.Contains("transient", StringComparison.OrdinalIgnoreCase)))
+                {
+                    await Task.Delay(350);
+                }
+            }
+            return 0;
         }
 
         public async Task<Alert> CreateAlertAsync(

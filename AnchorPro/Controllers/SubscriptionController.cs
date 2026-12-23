@@ -15,13 +15,16 @@ namespace AnchorPro.Controllers
     {
         private readonly ISubscriptionService _subscriptionService;
         private readonly ISubscriptionLifecycleService _lifecycleService;
+        private readonly ICurrentTenantService _tenantService;
 
         public SubscriptionController(
             ISubscriptionService subscriptionService,
-            ISubscriptionLifecycleService lifecycleService)
+            ISubscriptionLifecycleService lifecycleService,
+            ICurrentTenantService tenantService)
         {
             _subscriptionService = subscriptionService;
             _lifecycleService = lifecycleService;
+            _tenantService = tenantService;
         }
 
         // ── PLANS ─────────────────────────────────────────────────────────────
@@ -66,8 +69,12 @@ namespace AnchorPro.Controllers
         [Authorize(Roles = "Admin,PlatformOwner")]
         public async Task<ActionResult> Upgrade([FromBody] UpgradeRequest req)
         {
+            var tenantId = _tenantService.TenantId;
+            if (!tenantId.HasValue)
+                return BadRequest("No tenant context found for subscription upgrade.");
+
             var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "API_User";
-            var success = await _subscriptionService.UpgradeSubscriptionAsync(1, req.NewPlanId, userId);
+            var success = await _subscriptionService.UpgradeSubscriptionAsync(tenantId.Value, req.NewPlanId, userId);
             return success ? Ok(new { message = "Subscription upgraded." }) : BadRequest("Upgrade failed.");
         }
 

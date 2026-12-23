@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { financeApi, financialApi, quotationsApi, procurementApi, usersApi, customersApi, jobCardsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useDictionary } from '@/lib/DictionaryContext';
 import {
   DollarSign, FileText, Activity, CreditCard, ChevronRight, Plus,
   CheckCircle, Clock, ShieldCheck, XCircle, AlertTriangle, X,
@@ -41,9 +42,10 @@ const invoiceStatusMap: Record<number, { label: string; badge: string }> = {
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+let _activeCurrency = 'ZMW';
 function fmt(n: number | undefined | null) {
-  if (n === null || n === undefined) return 'ZMW 0.00';
-  return `ZMW ${n.toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (n === null || n === undefined) return `${_activeCurrency} 0.00`;
+  return `${_activeCurrency} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function isOverdue(dueDateStr: string | null | undefined) {
@@ -55,6 +57,8 @@ function isOverdue(dueDateStr: string | null | undefined) {
 type Tab = 'overview' | 'vendor-bills' | 'expenses' | 'ledger' | 'quotations' | 'invoices' | 'po-approvals';
 
 export default function FinancePage() {
+  const { currency } = useDictionary();
+  _activeCurrency = currency;
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
 
@@ -1062,7 +1066,7 @@ function QuotationsTab() {
     }
   };
 
-  const totalValue = quotes.reduce((sum, q) => sum + (q.totalAmount ?? q.subtotal ?? 0), 0);
+  const totalValue = quotes.reduce((sum, q) => sum + (q.total ?? q.totalAmount ?? q.subtotal ?? 0), 0);
   const acceptedCount = quotes.filter(q => q.status === 2).length;
   const pendingCount = quotes.filter(q => q.status === 1).length;
 
@@ -1126,10 +1130,10 @@ function QuotationsTab() {
                   const canAct = q.status === 1 || q.status === 0; // Sent or Draft quotes can be approved/rejected
                   return (
                     <tr key={q.id}>
-                      <td style={{ color: 'var(--accent-blue)', fontWeight: 600 }}>{q.quoteNumber || `Q-${q.id}`}</td>
-                      <td>{q.jobCardId ? `#${q.jobCardId}` : '—'}</td>
-                      <td>{q.customer?.name || q.customerName || '—'}</td>
-                      <td style={{ fontWeight: 600 }}>{fmt(q.totalAmount ?? q.subtotal)}</td>
+                      <td style={{ color: 'var(--accent-blue)', fontWeight: 600 }}>{q.quotationNumber || q.quoteNumber || `Q-${q.id}`}</td>
+                      <td>{q.jobCard?.jobNumber ? `#${q.jobCard.jobNumber}` : (q.jobCardId ? `#${q.jobCardId}` : '—')}</td>
+                      <td>{q.customer?.name || q.jobCard?.customer?.name || q.customerName || '—'}</td>
+                      <td style={{ fontWeight: 600 }}>{fmt(q.total ?? q.totalAmount ?? q.subtotal)}</td>
                       <td><span className={`badge ${st.badge}`}>{st.label}</span></td>
                       <td style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>
                         {q.createdAt ? new Date(q.createdAt).toLocaleDateString() : '—'}

@@ -6,6 +6,8 @@ import { dashboardApi, equipmentApi, departmentsApi, intelligenceApi } from '@/l
 import SlideOver from '@/components/SlideOver';
 import { useDictionary } from '@/lib/DictionaryContext';
 import ResponsiveTable from '@/components/ResponsiveTable';
+import { useToast } from '@/components/ui/ToastProvider';
+import { TableSkeleton, EmptyState } from '@/components/ui/PageStates';
 
 // Equipment entity has no status field — all assets default to Operational
 const getAssetStatus = (_asset: any): { label: string; badge: string; dot: string } =>
@@ -14,7 +16,8 @@ const getAssetStatus = (_asset: any): { label: string; badge: string; dot: strin
 const BLANK: { name: string; modelNumber: string; serialNumber: string; manufacturer: string; departmentId: number | null } = { name: '', modelNumber: '', serialNumber: '', manufacturer: '', departmentId: null };
 
 export default function AssetsPage() {
-  const { t } = useDictionary();
+  const { t, formatMoney } = useDictionary();
+  const toast = useToast();
   const equipLabel = t('Equipment', 'Equipment');
 
   const [search, setSearch] = useState('');
@@ -119,7 +122,7 @@ export default function AssetsPage() {
 
   const openCreate = () => { setFormData(BLANK); setEditTarget(null); setSlideMode('create'); };
   const openEdit = (asset: any) => {
-    setFormData({ name: asset.name, modelNumber: asset.modelNumber || '', serialNumber: asset.serialNumber || '', manufacturer: asset.manufacturer || '', departmentId: asset.departmentId || 1 });
+    setFormData({ name: asset.name, modelNumber: asset.modelNumber || '', serialNumber: asset.serialNumber || '', manufacturer: asset.manufacturer || '', departmentId: asset.departmentId ?? null });
     setEditTarget(asset);
     setSlideMode('edit');
   };
@@ -130,12 +133,16 @@ export default function AssetsPage() {
     try {
       if (slideMode === 'edit' && editTarget) {
         await equipmentApi.update(editTarget.id, { ...editTarget, ...formData });
+        toast.success(`${formData.name} updated.`);
       } else {
         await dashboardApi.createAsset(formData);
+        toast.success(`${formData.name} registered.`);
       }
       setSlideMode(null);
       fetchAssets();
-    } catch { alert('Failed to save asset'); }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save asset');
+    }
     finally { setSaving(false); }
   };
 
@@ -209,7 +216,7 @@ export default function AssetsPage() {
           { label: `Total ${equipLabel}s`,        value: assets.length,                                            color: 'var(--accent-emerald)', icon: <TrendingUp size={16} /> },
           { label: 'Operational',       value: assets.length,                                            color: 'var(--accent-blue)', icon: <CheckCircle2 size={16} /> },
           { label: `Highest Cost ${equipLabel}`,  value: (() => { const top = Object.entries(assetCosts).sort((a,b)=>b[1]-a[1])[0]; if (!top) return '—'; const a = assets.find(x=>x.id===parseInt(top[0])); return a ? a.name.split(' ').slice(0,2).join(' ') : '—'; })(), color: 'var(--accent-rose)', icon: <AlertTriangle size={16} /> },
-          { label: 'Total Value Tracked', value: `K ${Object.values(assetCosts).reduce((a,b)=>a+b,0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}`, color: 'var(--text-primary)', icon: <DollarSign size={16} /> }
+          { label: 'Total Value Tracked', value: formatMoney(Object.values(assetCosts).reduce((a,b)=>a+b,0)), color: 'var(--text-primary)', icon: <DollarSign size={16} /> }
         ].map((s, i) => (
           <div key={i} className="stat-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -248,9 +255,18 @@ export default function AssetsPage() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: '40px 0' }}>Loading assets...</td></tr>
+                <TableSkeleton rows={5} cols={7} />
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>No {equipLabel.toLowerCase()}s found</td></tr>
+                <tr>
+                  <td colSpan={7}>
+                    <EmptyState
+                      icon={<Wrench size={22} />}
+                      title={`No ${equipLabel.toLowerCase()}s registered`}
+                      description={`Register your workshop's heavy equipment and fleet assets to track maintenance history and costs.`}
+                      action={<button className="btn btn-primary btn-sm" onClick={openCreate}><Plus size={14} /> Register {equipLabel}</button>}
+                    />
+                  </td>
+                </tr>
               ) : filtered.sort((a,b) => (assetCosts[b.id]||0) - (assetCosts[a.id]||0)).map(asset => {
                 const sc = getAssetStatus(asset);
                 const lifetimeCost = assetCosts[asset.id] || 0;
@@ -273,8 +289,8 @@ export default function AssetsPage() {
                     <td style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{asset.manufacturer || '—'}</td>
                     <td><span className="badge badge-muted">{departments.find(d => d.id === asset.departmentId)?.name || (asset.departmentId ? `Dept #${asset.departmentId}` : '—')}</span></td>
                     <td><span className={`badge ${sc.badge}`}><span className={`status-dot ${sc.dot}`} />{sc.label}</span></td>
-                    <td style={{ textAlign: 'right', fontWeight: 700, color: lifetimeCost > 0 ? (isTopCost ? 'var(--accent-rose)' : 'var(--text-primary)') : 'var(--text-muted)', fontSize: 13 }}>
-                      {lifetimeCost > 0 ? `K ${lifetimeCost.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '—'}
+                    <td style={{ textAlign: 'right', fontWeight: 600, color: lifetimeCost > 0 ? (isTopCost ? 'var(--accent-rose)' : 'var(--text-primary)') : 'var(--text-muted)', fontSize: 13 }}>
+                      {lifetimeCost > 0 ? formatMoney(lifetimeCost) : '—'}
                     </td>
                     <td style={{ textAlign: 'right' }} onClick={e => e.stopPropagation()}>
                       <button className="btn btn-ghost btn-sm" style={{ padding: 4 }} onClick={() => openEdit(asset)}><Edit2 size={13} /></button>

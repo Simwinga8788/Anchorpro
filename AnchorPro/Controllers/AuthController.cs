@@ -57,13 +57,20 @@ namespace AnchorPro.Controllers
         [HttpPost("login")]
         public async Task<ActionResult> Login([FromBody] LoginRequest request)
         {
-            // Search by EmployeeNumber (Man Number) first
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.EmployeeNumber == request.ManNumber);
+            ApplicationUser? user = null;
+            var identifier = request.ManNumber?.Trim() ?? string.Empty;
 
-            // Fallback: search by Email (so standard admin/platform owner accounts without EmployeeNumber can log in)
-            if (user == null)
+            if (identifier.Contains('@'))
             {
-                user = await _userManager.FindByEmailAsync(request.ManNumber);
+                user = await _userManager.FindByEmailAsync(identifier);
+                if (user == null)
+                    user = await _db.Users.FirstOrDefaultAsync(u => u.EmployeeNumber == identifier);
+            }
+            else
+            {
+                user = await _db.Users.FirstOrDefaultAsync(u => u.EmployeeNumber == identifier);
+                if (user == null)
+                    user = await _userManager.FindByEmailAsync(identifier);
             }
 
             if (user == null) return Unauthorized(new { message = "Invalid credentials" });
@@ -111,14 +118,29 @@ namespace AnchorPro.Controllers
                     // Fallback defaults
                     var defaultRoutes = role switch
                     {
-                        "Admin" => new List<string> { "/dashboard", "/dashboard/intelligence", "/dashboard/finance", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/team", "/dashboard/hr", "/dashboard/reports", "/dashboard/safety", "/dashboard/contracts", "/dashboard/roles", "/dashboard/settings", "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/invoices", "/dashboard/my-jobs" },
+                        "Admin" => new List<string> {
+                            "/dashboard", "/dashboard/intelligence", "/dashboard/finance", "/dashboard/jobs",
+                            "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory",
+                            "/dashboard/procurement", "/dashboard/team", "/dashboard/hr", "/dashboard/reports",
+                            "/dashboard/safety", "/dashboard/contracts", "/dashboard/roles", "/dashboard/settings",
+                            "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime",
+                            "/dashboard/invoices", "/dashboard/my-jobs",
+                            "/dashboard/hr:view_contracts", "/dashboard/hr:view_payroll", "/dashboard/hr:view_user_management",
+                            "/dashboard/hr:view_department_assets", "/dashboard/hr:view_department_procurement", "/dashboard/hr:view_department_financials",
+                            "/dashboard/jobs:create", "/dashboard/jobs:edit", "/dashboard/jobs:assign_technicians",
+                            "/dashboard/jobs:log_hours", "/dashboard/jobs:log_parts", "/dashboard/jobs:upload_photos",
+                            "/dashboard/jobs:close_job", "/dashboard/jobs:delete",
+                            "/dashboard/procurement:create_requisitions", "/dashboard/procurement:approve_reject",
+                            "/dashboard/procurement:create_orders", "/dashboard/procurement:receive_goods",
+                            "/dashboard/finance:record_expense", "/dashboard/finance:record_payment"
+                        },
                         "HR" => new List<string> { "/dashboard", "/dashboard/intelligence", "/dashboard/finance", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/team", "/dashboard/hr", "/dashboard/reports", "/dashboard/safety", "/dashboard/contracts", "/dashboard/customers", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/invoices", "/dashboard/my-jobs" },
                         "Planner" => new List<string> { "/dashboard", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/reports", "/dashboard/safety", "/dashboard/roles", "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/my-jobs" },
                         "Supervisor" => new List<string> { "/dashboard", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/reports", "/dashboard/safety", "/dashboard/roles", "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/my-jobs" },
                         "Technician" => new List<string> { "/dashboard/jobs", "/dashboard/procurement", "/dashboard/safety", "/dashboard/my-tools", "/dashboard/my-jobs" },
                         "Purchasing" => new List<string> { "/dashboard/procurement" },
                         "Storeman" => new List<string> { "/dashboard/inventory", "/dashboard/procurement", "/dashboard/my-tools" },
-                        "Finance" => new List<string> { "/dashboard/procurement" },
+                        "Finance" => new List<string> { "/dashboard", "/dashboard/finance", "/dashboard/procurement", "/dashboard/invoices", "/dashboard/contracts", "/dashboard/reports" },
                         _ => new List<string>()
                     };
                     foreach (var r in defaultRoutes) allowedRoutes.Add(r);
@@ -228,6 +250,42 @@ namespace AnchorPro.Controllers
 
             // Update tenant owner
             tenant.OwnerId = user.Id;
+
+            // Provision 14-day Trial Subscription so equipment/jobs/users limits work out of the box
+            var plan = req.PlanId.HasValue
+                ? await _db.SubscriptionPlans.FindAsync(req.PlanId.Value)
+                : await _db.SubscriptionPlans.Where(p => p.IsActive).OrderByDescending(p => p.MaxEquipment).FirstOrDefaultAsync();
+
+            if (plan != null)
+            {
+                _db.TenantSubscriptions.Add(new TenantSubscription
+                {
+                    TenantId = tenant.Id,
+                    SubscriptionPlanId = plan.Id,
+                    Status = "Trial",
+                    IsTrial = true,
+                    AutoRenew = false,
+                    GracePeriodDays = 7,
+                    StartDate = DateTime.UtcNow,
+                    TrialEndDate = DateTime.UtcNow.AddDays(14),
+                    NextBillingDate = DateTime.UtcNow.AddDays(14),
+                    CreatedAt = DateTime.UtcNow,
+                    CreatedBy = user.Id
+                });
+            }
+
+            // Seed starter JobTypes & DowntimeCategories for the new tenant
+            _db.JobTypes.AddRange(
+                new JobType { TenantId = tenant.Id, Name = "Preventive Maintenance", Description = "Scheduled servicing & inspection", CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
+                new JobType { TenantId = tenant.Id, Name = "Breakdown Repair", Description = "Unplanned mechanical or electrical repair", CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
+                new JobType { TenantId = tenant.Id, Name = "Component Overhaul", Description = "Major engine, transmission, or hydraulic rebuild", CreatedAt = DateTime.UtcNow, CreatedBy = user.Id }
+            );
+            _db.DowntimeCategories.AddRange(
+                new DowntimeCategory { TenantId = tenant.Id, Name = "Mechanical Breakdown", IsPaidTime = false, CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
+                new DowntimeCategory { TenantId = tenant.Id, Name = "Waiting for Parts", IsPaidTime = false, CreatedAt = DateTime.UtcNow, CreatedBy = user.Id },
+                new DowntimeCategory { TenantId = tenant.Id, Name = "Scheduled Service", IsPaidTime = true, CreatedAt = DateTime.UtcNow, CreatedBy = user.Id }
+            );
+
             await _db.SaveChangesAsync();
 
             return Ok(new { message = "Account created successfully.", tenantId = tenant.Id });

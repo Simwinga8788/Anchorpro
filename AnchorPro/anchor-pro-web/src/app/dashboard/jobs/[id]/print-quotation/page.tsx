@@ -19,6 +19,7 @@ export default function PrintQuotationPage() {
   const [partsMarkup, setPartsMarkup] = useState(20);
   const [laborBillingRate, setLaborBillingRate] = useState(400);
   const [laborMarkup, setLaborMarkup] = useState(10);
+  const [currency, setCurrency] = useState('ZMW');
 
   useEffect(() => {
     const loadData = async () => {
@@ -40,10 +41,12 @@ export default function PrintQuotationPage() {
         const pm = settings.find((s: any) => s.key === 'Fin.DefaultPartsMarkupPercent');
         const lr = settings.find((s: any) => s.key === 'Fin.DefaultLaborBillingRate');
         const lm = settings.find((s: any) => s.key === 'Fin.DefaultLaborMarkupPercent');
+        const cur = settings.find((s: any) => s.key === 'Org.Currency');
 
         if (pm) setPartsMarkup(parseFloat(pm.value) || 20);
         if (lr) setLaborBillingRate(parseFloat(lr.value) || 400);
         if (lm) setLaborMarkup(parseFloat(lm.value) || 10);
+        if (cur?.value) setCurrency(cur.value);
       } catch (e) {
         console.error(e);
       } finally {
@@ -179,7 +182,7 @@ export default function PrintQuotationPage() {
               <tr style={{ borderBottom: '2px solid #e5e7eb' }}>
                 <th style={{ padding: '8px 0', fontWeight: 600, color: '#374151' }}>Cost Category</th>
                 <th style={{ padding: '8px 0', fontWeight: 600, color: '#374151' }}>Details</th>
-                <th style={{ padding: '8px 0', textAlign: 'right', fontWeight: 600, color: '#374151' }}>Amount (ZMW)</th>
+                <th style={{ padding: '8px 0', textAlign: 'right', fontWeight: 600, color: '#374151' }}>Amount ({currency})</th>
               </tr>
             </thead>
             <tbody>
@@ -187,25 +190,25 @@ export default function PrintQuotationPage() {
                 <td style={{ padding: '10px 0', fontWeight: 500 }}>Internal Labor & Diagnostics</td>
                 <td style={{ padding: '10px 0', color: '#6b7280' }}>
                   {estLaborHours > 0 
-                    ? `Estimated ${estLaborHours} hrs @ K ${laborBillingRate}/hr`
+                    ? `Estimated ${estLaborHours} hrs @ ${currency} ${laborBillingRate}/hr`
                     : 'Technician labor time and diagnostics'}
                 </td>
-                <td style={{ padding: '10px 0', textAlign: 'right' }}>K {displayLabor.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td style={{ padding: '10px 0', textAlign: 'right' }}>{currency} {displayLabor.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               </tr>
               <tr style={{ borderBottom: '1px solid #f3f4f6' }}>
                 <td style={{ padding: '10px 0', fontWeight: 500 }}>Components</td>
                 <td style={{ padding: '10px 0', color: '#6b7280' }}>Stock components with markup</td>
-                <td style={{ padding: '10px 0', textAlign: 'right' }}>K {displayParts.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td style={{ padding: '10px 0', textAlign: 'right' }}>{currency} {displayParts.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               </tr>
               <tr style={{ borderBottom: '1px solid #f3f4f6' }}>
                 <td style={{ padding: '10px 0', fontWeight: 500 }}>Direct Purchases</td>
                 <td style={{ padding: '10px 0', color: '#6b7280' }}>Non-stock items procured for job card</td>
-                <td style={{ padding: '10px 0', textAlign: 'right' }}>K {directPurchaseCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td style={{ padding: '10px 0', textAlign: 'right' }}>{currency} {directPurchaseCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               </tr>
               <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
                 <td style={{ padding: '10px 0', fontWeight: 500 }}>External Service</td>
                 <td style={{ padding: '10px 0', color: '#6b7280' }}>External service POs</td>
-                <td style={{ padding: '10px 0', textAlign: 'right' }}>K {subcontractingCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td style={{ padding: '10px 0', textAlign: 'right' }}>{currency} {subcontractingCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               </tr>
             </tbody>
           </table>
@@ -216,15 +219,15 @@ export default function PrintQuotationPage() {
           <div style={{ width: '280px', fontSize: '13px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
               <span style={{ color: '#4b5563' }}>Subtotal</span>
-              <span style={{ fontWeight: 600 }}>K {quotation.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span style={{ fontWeight: 600 }}>{currency} {quotation.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
               <span style={{ color: '#4b5563' }}>VAT ({quotation.taxRate}%)</span>
-              <span style={{ color: '#4b5563' }}>K {quotation.taxAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span style={{ color: '#4b5563' }}>{currency} {quotation.taxAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '2px solid #e5e7eb', fontSize: '15px', fontWeight: 700, marginTop: '8px' }}>
               <span>Total Quote</span>
-              <span style={{ color: '#2563eb' }}>K {quotation.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span style={{ color: '#2563eb' }}>{currency} {quotation.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
           </div>
         </div>

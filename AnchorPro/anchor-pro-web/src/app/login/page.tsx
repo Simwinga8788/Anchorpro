@@ -91,7 +91,7 @@ function LoginForm() {
             )}
 
             <div className="input-group">
-              <label className="form-label" htmlFor="manNumber">Man Number</label>
+              <label className="form-label" htmlFor="manNumber">Email or Man Number</label>
               <div style={{ position: 'relative' }}>
                 <Users size={14} style={{
                   position: 'absolute', left: '12px', top: '50%',
@@ -101,7 +101,7 @@ function LoginForm() {
                   id="manNumber"
                   type="text"
                   className="form-input"
-                  placeholder="e.g. MAN-102"
+                  placeholder="name@company.com or MAN-102"
                   value={manNumber}
                   onChange={(e) => setManNumber(e.target.value)}
                   style={{ paddingLeft: '36px' }}

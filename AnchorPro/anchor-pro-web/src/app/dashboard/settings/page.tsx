@@ -232,7 +232,14 @@ export default function SettingsPage() {
   const [savingTemplate, setSavingTemplate] = useState(false);
 
   // ── Financial & Markups ──────────────────────────────────────────────────────
-  const [finForm, setFinForm] = useState({ partsMarkup: '20.0', laborBillingRate: '400.0', laborMarkup: '10.0' });
+  const [finForm, setFinForm] = useState({
+    partsMarkup: '20.0',
+    laborBillingRate: '400.0',
+    laborMarkup: '10.0',
+    defaultTaxRate: '16.0',
+    paymentTermsDays: '30',
+    autoInvoiceOnQuoteAccept: false,
+  });
   const [savingFin, setSavingFin] = useState(false);
 
   const handleSaveFin = async () => {
@@ -241,6 +248,9 @@ export default function SettingsPage() {
       await settingsApi.upsert('Fin.DefaultPartsMarkupPercent', finForm.partsMarkup, 'Default parts markup percentage', 'Financial & Markups');
       await settingsApi.upsert('Fin.DefaultLaborBillingRate', finForm.laborBillingRate, 'Default labor billing rate per hour', 'Financial & Markups');
       await settingsApi.upsert('Fin.DefaultLaborMarkupPercent', finForm.laborMarkup, 'Default labor markup percentage', 'Financial & Markups');
+      await settingsApi.upsert('Fin.DefaultTaxRate', finForm.defaultTaxRate, 'Default VAT / tax percentage applied to quotations and invoices', 'Financial & Markups');
+      await settingsApi.upsert('Fin.DefaultPaymentTermsDays', finForm.paymentTermsDays, 'Default payment terms in days for invoices and vendor bills', 'Financial & Markups');
+      await settingsApi.upsert('Fin.AutoInvoiceOnQuoteAccept', String(finForm.autoInvoiceOnQuoteAccept), 'Automatically generate full invoice immediately when a quotation is accepted (legacy behavior)', 'Financial & Markups');
       show('Financial & markup settings saved');
     } catch (e: any) {
       show(e.message || 'Failed to save financial settings', 'error');
@@ -342,6 +352,9 @@ export default function SettingsPage() {
         partsMarkup: g('Fin.DefaultPartsMarkupPercent', '20.0'),
         laborBillingRate: g('Fin.DefaultLaborBillingRate', '400.0'),
         laborMarkup: g('Fin.DefaultLaborMarkupPercent', '10.0'),
+        defaultTaxRate: g('Fin.DefaultTaxRate', '16.0'),
+        paymentTermsDays: g('Fin.DefaultPaymentTermsDays', '30'),
+        autoInvoiceOnQuoteAccept: g('Fin.AutoInvoiceOnQuoteAccept', 'false') === 'true',
       });
       setOpSettings(p => ({
         ...p,
@@ -777,6 +790,31 @@ export default function SettingsPage() {
                 <FormRow label="Default Labor Markup (%)" hint="Extra profit markup applied to labor billing (e.g. 10%)">
                   <input className="form-input" type="number" step="0.1" min="0" value={finForm.laborMarkup} onChange={e => setFinForm({ ...finForm, laborMarkup: e.target.value })} />
                 </FormRow>
+                <FormRow label="Default Tax / VAT Rate (%)" hint="Applied automatically to new quotations and invoices">
+                  <input className="form-input" type="number" step="0.1" min="0" max="100" value={finForm.defaultTaxRate} onChange={e => setFinForm({ ...finForm, defaultTaxRate: e.target.value })} />
+                </FormRow>
+                <FormRow label="Payment Terms (Days)" hint="Default due date window for invoices & vendor bills">
+                  <input className="form-input" type="number" step="1" min="1" value={finForm.paymentTermsDays} onChange={e => setFinForm({ ...finForm, paymentTermsDays: e.target.value })} />
+                </FormRow>
+              </div>
+              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+                <div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>Auto-generate invoice on quotation accept</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                    Off by default: accepting a quote authorizes production planning without billing prematurely. Enable for legacy immediate invoicing.
+                  </div>
+                </div>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', flexShrink: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={finForm.autoInvoiceOnQuoteAccept}
+                    onChange={e => setFinForm({ ...finForm, autoInvoiceOnQuoteAccept: e.target.checked })}
+                    style={{ width: 16, height: 16, accentColor: 'var(--accent-blue)' }}
+                  />
+                  <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>
+                    {finForm.autoInvoiceOnQuoteAccept ? 'Enabled' : 'Disabled'}
+                  </span>
+                </label>
               </div>
             </SectionCard>
           )}

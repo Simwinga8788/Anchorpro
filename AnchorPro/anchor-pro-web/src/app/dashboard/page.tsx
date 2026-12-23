@@ -12,79 +12,57 @@ import { useApiData } from '@/lib/useApiData';
 import Modal from '@/components/Modal';
 import JobCardForm from '@/components/JobCardForm';
 import ResponsiveTable from '@/components/ResponsiveTable';
+import { SkeletonBlock } from '@/components/ui/PageStates';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
 
 function fmt(n: number | undefined | null, prefix = '') {
-  if (n === undefined || n === null) return '—';
+  if (n === undefined || n === null) return '0';
   return `${prefix}${n.toLocaleString()}`;
-}
-
-function fmtK(n: number | undefined | null) {
-  if (n === undefined || n === null) return '—';
-  return `K ${n.toLocaleString('en', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 }
 
 // ─── Sub-components ────────────────────────────────────────────────────────────
 
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status }: { status: string | number }) {
+  const numLabels: Record<number, string> = {
+    0: 'Unscheduled', 1: 'Scheduled', 2: 'In Progress', 3: 'Completed', 4: 'Cancelled', 5: 'On Hold',
+  };
+  const label = typeof status === 'number'
+    ? (numLabels[status] ?? String(status))
+    : (status === 'InProgress' ? 'In Progress' : status === 'OnHold' ? 'On Hold' : status);
   const map: Record<string, string> = {
-    'Completed': 'badge-green', 'InProgress': 'badge-blue', 'In Progress': 'badge-blue',
-    'Scheduled': 'badge-amber', 'Cancelled': 'badge-rose', 'Unscheduled': 'badge-muted',
+    'Completed': 'badge-green', 'In Progress': 'badge-blue',
+    'Scheduled': 'badge-amber', 'Cancelled': 'badge-rose', 'On Hold': 'badge-amber', 'Unscheduled': 'badge-muted',
   };
   const dotMap: Record<string, string> = {
-    'Completed': 'green', 'InProgress': 'blue', 'In Progress': 'blue',
-    'Scheduled': 'amber', 'Cancelled': 'rose',
+    'Completed': 'green', 'In Progress': 'blue',
+    'Scheduled': 'amber', 'Cancelled': 'rose', 'On Hold': 'amber',
   };
-  const label = status === 'InProgress' ? 'In Progress' : status;
   return (
-    <span className={`badge ${map[status] ?? 'badge-muted'}`}>
-      <span className={`status-dot ${dotMap[status] ?? 'muted'}`} />
+    <span className={`badge ${map[label] ?? 'badge-muted'}`}>
+      <span className={`status-dot ${dotMap[label] ?? 'muted'}`} />
       {label}
     </span>
   );
 }
 
-function PriorityBadge({ priority }: { priority: string }) {
+function PriorityBadge({ priority }: { priority: string | number }) {
+  const numLabels: Record<number, string> = { 0: 'Low', 1: 'Normal', 2: 'High', 3: 'Critical' };
+  const label = typeof priority === 'number' ? (numLabels[priority] ?? String(priority)) : priority;
   const map: Record<string, string> = {
-    Critical: 'badge-rose', High: 'badge-amber', Medium: 'badge-blue', Low: 'badge-muted',
+    Critical: 'badge-rose', High: 'badge-amber', Normal: 'badge-blue', Medium: 'badge-blue', Low: 'badge-muted',
   };
-  return <span className={`badge ${map[priority] ?? 'badge-muted'}`}>{priority}</span>;
+  return <span className={`badge ${map[label] ?? 'badge-muted'}`}>{label}</span>;
 }
 
 function Skeleton({ w = '100%', h = 20 }: { w?: string | number; h?: number }) {
-  return (
-    <div style={{
-      width: w, height: h, borderRadius: 6,
-      background: 'rgba(255,255,255,0.07)',
-      animation: 'pulse 1.5s ease-in-out infinite',
-    }} />
-  );
+  return <SkeletonBlock width={w} height={h} />;
 }
-
-const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: Array<{ value: number; name: string }>; label?: string }) => {
-  if (active && payload?.length) {
-    return (
-      <div style={{
-        background: '#1e1e1e', border: 'none',
-        borderRadius: 8, padding: '12px 16px', fontSize: 13, boxShadow: '0 4px 12px rgba(0,0,0,0.5)'
-      }}>
-        <div style={{ color: '#9ca3af', marginBottom: 6, fontWeight: 600 }}>{label}</div>
-        {payload.map((p, i) => (
-          <div key={i} style={{ color: '#fff', fontWeight: 700, marginTop: 4 }}>
-            {p.name}: {p.value}
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return null;
-};
 
 // ─── Main Dashboard ─────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
-  const { t } = useDictionary();
+  const { t, formatMoney } = useDictionary();
   const jobsLabel = t('Job Cards', 'Job Cards');
   const jobLabel = jobsLabel.endsWith('s') && !jobsLabel.toLowerCase().endsWith('ss') ? jobsLabel.slice(0, -1) : jobsLabel;
 
@@ -266,12 +244,8 @@ export default function DashboardPage() {
                 <Skeleton h={16} /><Skeleton h={16} w="80%" /><Skeleton h={16} w="60%" />
               </div>
             ) : jobTypeData.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)', fontSize: 12 }}>
-                No job data yet
-              </div>
-            ) : jobTypeData.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)', fontSize: 12 }}>
-                No type data yet
+              <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--text-tertiary)', fontSize: 13 }}>
+                No job activity recorded yet
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '16px' }}>
@@ -334,7 +308,7 @@ export default function DashboardPage() {
       )}
 
       {/* ── Jobs Table + Sidebar ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: 14 }} className="animate-in stagger-3 dashboard-bottom-grid">
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 280px', gap: 16 }} className="animate-in stagger-3 dashboard-bottom-grid">
 
         {/* Recent Jobs — from stats.recentActivity */}
         <div className="card">
@@ -396,8 +370,8 @@ export default function DashboardPage() {
                       <td style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{job.jobType?.name ?? '—'}</td>
                       <td><PriorityBadge priority={job.priority} /></td>
                       <td><StatusBadge status={job.status} /></td>
-                      <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {fmtK(job.totalCost)}
+                      <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {formatMoney(job.totalCost)}
                       </td>
                     </tr>
                   ))

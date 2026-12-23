@@ -5,10 +5,12 @@ import { useState, useEffect, useRef } from 'react';
 import { dashboardApi, inventoryApi, jobCardsApi } from '@/lib/api';
 import SlideOver from '@/components/SlideOver';
 import ResponsiveTable from '@/components/ResponsiveTable';
+import { useDictionary } from '@/lib/DictionaryContext';
 
 const BLANK = { name: '', partNumber: '', category: '', location: '', unitCost: 0, quantityOnHand: 0, reorderLevel: 5, unitOfMeasure: 'Unit' };
 
 export default function InventoryPage() {
+  const { formatMoney } = useDictionary();
   const [activeTab, setActiveTab] = useState<'inventory' | 'requests'>('inventory');
   
   // Stock Registry state
@@ -253,7 +255,7 @@ export default function InventoryPage() {
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
         <div>
           <h1 className="page-title">Inventory & Parts</h1>
-          <p className="page-subtitle">{inventory.length} SKUs · K {totalValue.toLocaleString()} total value</p>
+          <p className="page-subtitle">{inventory.length} SKUs · {formatMoney(totalValue)} total value</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button className="btn btn-secondary btn-sm" onClick={handleDownloadTemplate} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -353,7 +355,7 @@ export default function InventoryPage() {
                     <td style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--text-tertiary)' }}>{item.partNumber || '—'}</td>
                     <td><span className="badge badge-muted">{item.category || 'Uncategorized'}</span></td>
                     <td style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{item.location || '—'}</td>
-                    <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>K {(item.unitCost || 0).toLocaleString()}</td>
+                    <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{formatMoney(item.unitCost || 0)}</td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span style={{ fontWeight: 700, fontSize: 15, color: isLow ? 'var(--accent-rose)' : 'var(--text-primary)' }}>{qty}</span>

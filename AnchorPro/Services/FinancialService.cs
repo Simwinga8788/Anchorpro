@@ -57,15 +57,25 @@ namespace AnchorPro.Services
             var existing = await context.Invoices.FirstOrDefaultAsync(i => i.JobCardId == jobId);
             if (existing != null) return existing;
 
+            var settings = await context.SystemSettings
+                .Where(s => s.TenantId == job.TenantId)
+                .ToListAsync();
+            decimal taxRate = 16.00m;
+            if (decimal.TryParse(settings.FirstOrDefault(s => s.Key == "Fin.DefaultTaxRate")?.Value, out var tr) && tr >= 0)
+                taxRate = tr;
+            int paymentTermsDays = 30;
+            if (int.TryParse(settings.FirstOrDefault(s => s.Key == "Fin.DefaultPaymentTermsDays")?.Value, out var ptd) && ptd > 0)
+                paymentTermsDays = ptd;
+
             var invoice = new Invoice
             {
                 InvoiceNumber = !string.IsNullOrWhiteSpace(job.JobNumber) ? job.JobNumber.Trim().Replace("JOB", "INV") : $"INV-{job.Id}",
                 JobCardId = jobId,
                 CustomerId = job.CustomerId,
                 InvoiceDate = DateTime.UtcNow,
-                DueDate = DateTime.UtcNow.AddDays(30),
+                DueDate = DateTime.UtcNow.AddDays(paymentTermsDays),
                 Subtotal = job.InvoiceAmount, // The Amount from JobCard is treated as Subtotal
-                TaxRate = 16.00m,
+                TaxRate = taxRate,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = userId
             };
@@ -91,6 +101,17 @@ namespace AnchorPro.Services
                 var prefix = $"INV-MAN-{dateStr}-";
                 var countToday = await context.Invoices.CountAsync(i => i.InvoiceNumber.StartsWith(prefix)) + 1;
                 invoice.InvoiceNumber = $"{prefix}{countToday:D3}";
+            }
+
+            if (context.CurrentTenantId.HasValue)
+            {
+                var settings = await context.SystemSettings
+                    .Where(s => s.TenantId == context.CurrentTenantId)
+                    .ToListAsync();
+                if (decimal.TryParse(settings.FirstOrDefault(s => s.Key == "Fin.DefaultTaxRate")?.Value, out var tr) && tr >= 0)
+                    invoice.TaxRate = tr;
+                if (!invoice.DueDate.HasValue && int.TryParse(settings.FirstOrDefault(s => s.Key == "Fin.DefaultPaymentTermsDays")?.Value, out var ptd) && ptd > 0)
+                    invoice.DueDate = DateTime.UtcNow.AddDays(ptd);
             }
 
             invoice.CreatedAt = DateTime.UtcNow;
@@ -288,6 +309,13 @@ namespace AnchorPro.Services
             var existing = await context.VendorBills.FirstOrDefaultAsync(b => b.PurchaseOrderId == poId);
             if (existing != null) return existing;
 
+            var settings = await context.SystemSettings
+                .Where(s => s.TenantId == po.TenantId)
+                .ToListAsync();
+            int paymentTermsDays = 30;
+            if (int.TryParse(settings.FirstOrDefault(s => s.Key == "Fin.DefaultPaymentTermsDays")?.Value, out var ptd) && ptd > 0)
+                paymentTermsDays = ptd;
+
             var bill = new VendorBill
             {
                 BillNumber = $"VB-PO-{po.Id}",
@@ -296,7 +324,7 @@ namespace AnchorPro.Services
                 TotalAmount = po.TotalAmount,
                 AmountPaid = 0,
                 BillDate = DateTime.UtcNow,
-                DueDate = DateTime.UtcNow.AddDays(30), // standard 30 day terms
+                DueDate = DateTime.UtcNow.AddDays(paymentTermsDays),
                 Status = VendorBillStatus.Unpaid,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = userId

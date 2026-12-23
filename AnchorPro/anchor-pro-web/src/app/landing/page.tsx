@@ -84,25 +84,9 @@ export default function LandingPage() {
   // Load theme from localStorage on mount
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('ap-theme');
-      if (saved === 'light') setDark(false);
-      else if (saved === 'dark') setDark(true);
-      else {
-        // respect OS preference if no saved preference
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        setDark(prefersDark);
-      }
-    } catch {}
+    setDark(false);
+    try { localStorage.setItem('ap-theme', 'light'); } catch {}
   }, []);
-
-  const toggleTheme = () => {
-    setDark(d => {
-      const next = !d;
-      try { localStorage.setItem('ap-theme', next ? 'dark' : 'light'); } catch {}
-      return next;
-    });
-  };
 
   useEffect(() => {
     const fn = () => setScrolled(window.scrollY > 24);
@@ -283,16 +267,6 @@ export default function LandingPage() {
           {NAV.map(l => <li key={l}><a href={`#${l.toLowerCase()}`} style={{ fontSize: 13, fontWeight: 400, color: D.sub, textDecoration: 'none', transition: 'color .15s' }}>{l}</a></li>)}
         </ul>
         <div className="lp-navright">
-          <button
-            className="lp-theme-btn"
-            onClick={toggleTheme}
-            title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-            style={{ color: D.sub }}
-            onMouseEnter={e => (e.currentTarget.style.background = D.toggleHoverBg)}
-            onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-          >
-            {D.toggleIcon}
-          </button>
           <Link href="/login" className="btn-ghost-nav" style={{ padding: '7px 16px', borderRadius: 7, border: `1px solid ${D.line2}`, background: 'transparent', color: D.sub, fontSize: 13, fontWeight: 500, textDecoration: 'none', transition: 'all .15s', display: 'inline-block' }}>Sign in</Link>
           <Link href="/register" className="btn-blue">Start free trial</Link>
           <button className="btn-hamburger" onClick={() => setMenu(v => !v)} style={{ color: D.sub }}>{menu ? '✕' : '☰'}</button>

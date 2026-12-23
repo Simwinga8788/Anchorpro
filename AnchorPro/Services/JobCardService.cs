@@ -202,26 +202,35 @@ namespace AnchorPro.Services
                         }
                     }
 
-                    // 2. Calculate Labor Cost (Fetching Tech Rate)
+                    // 2. Calculate Labor Cost (Fetching Tech Rate or Tenant Default Rate)
                     var technician = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == job.AssignedTechnicianId);
-                    decimal techRate = technician?.HourlyRate ?? 500.00m; 
+                    decimal defaultRate = 400.00m;
+                    var defaultRateSetting = await _settingsService.GetSettingAsync("Fin.DefaultLaborBillingRate");
+                    if (decimal.TryParse(defaultRateSetting, out var parsedRate) && parsedRate > 0)
+                        defaultRate = parsedRate;
+                    decimal techRate = (technician != null && technician.HourlyRate > 0) ? technician.HourlyRate : defaultRate;
 
-                    // Use ActualStartDate only — ScheduledStartDate is a planning date and must NOT
-                    // be used as the labor clock start (it could be days in the past).
-                    // If somehow ActualStartDate is missing, cap labor at a minimum of 0.25h.
-                    double grossDurationHours = 0.25;
-                    if (job.ActualStartDate.HasValue)
+                    // Prefer actual logged task minutes when available; fall back to wall-clock duration minus downtime
+                    var loggedTaskMinutes = job.JobTasks.Sum(t => t.ActualDurationMinutes);
+                    double netDurationHours;
+                    if (loggedTaskMinutes > 0)
                     {
-                        grossDurationHours = Math.Max(0.25, (DateTime.UtcNow - job.ActualStartDate.Value).TotalHours);
+                        netDurationHours = Math.Max(0.25, loggedTaskMinutes / 60.0);
                     }
-
-                    // 1.1 Job Duration (Net Processing Time) — subtract logged downtime
-                    var totalDowntimeMins = job.JobTasks.SelectMany(t => t.DowntimeEntries).Sum(d => d.DurationMinutes);
-                    var netDurationHours = Math.Max(0.25, grossDurationHours - (totalDowntimeMins / 60.0));
+                    else
+                    {
+                        double grossDurationHours = 0.25;
+                        if (job.ActualStartDate.HasValue)
+                        {
+                            grossDurationHours = Math.Max(0.25, (DateTime.UtcNow - job.ActualStartDate.Value).TotalHours);
+                        }
+                        var totalDowntimeMins = job.JobTasks.SelectMany(t => t.DowntimeEntries).Sum(d => d.DurationMinutes);
+                        netDurationHours = Math.Max(0.25, grossDurationHours - (totalDowntimeMins / 60.0));
+                    }
 
                     decimal laborCost = (decimal)netDurationHours * techRate;
 
-                    // 2.5 — Aggregate external costs from linked Received POs, split by type
+                    // 2.5 — Aggregate external costs from linked Received POs, split by type, plus job-linked expenses
                     var jobDirectPurchaseCost = await context.PurchaseOrders
                         .Where(p => p.JobCardId == job.Id 
                                  && p.PoType == PurchaseOrderType.DirectPurchase
@@ -234,17 +243,25 @@ namespace AnchorPro.Services
                                  && p.Status == PurchaseOrderStatus.Received)
                         .SumAsync(p => p.TotalAmount);
 
-                    // 3. Update Financials — four buckets, one clean snapshot
+                    var jobLinkedExpenses = await context.Expenses
+                        .Where(e => e.JobCardId == job.Id)
+                        .SumAsync(e => e.Amount);
+
+                    // 3. Update Financials — accurate cost snapshot including job-linked expenses
                     job.PartsCost          = Math.Round(totalPartsCost, 2);
                     job.LaborCost          = Math.Round(laborCost, 2);
                     job.DirectPurchaseCost = Math.Round(jobDirectPurchaseCost, 2);
                     job.SubcontractingCost = Math.Round(jobSubcontractingCost, 2);
-                    job.TotalCost          = Math.Round(job.LaborCost + job.PartsCost + job.DirectPurchaseCost + job.SubcontractingCost, 2);
+                    job.TotalCost          = Math.Round(job.LaborCost + job.PartsCost + job.DirectPurchaseCost + job.SubcontractingCost + jobLinkedExpenses, 2);
 
-                    // For now, auto-set InvoiceAmount to 1.35x TotalCost if not set
+                    // Only derive default InvoiceAmount if no quotation/commercial value was set
                     if (job.InvoiceAmount == 0)
                     {
-                        job.InvoiceAmount = Math.Round(job.TotalCost * 1.35m, 2);
+                        decimal markupPct = 20m;
+                        var markupSetting = await _settingsService.GetSettingAsync("Fin.DefaultPartsMarkupPercent");
+                        if (decimal.TryParse(markupSetting, out var mp) && mp >= 0)
+                            markupPct = mp;
+                        job.InvoiceAmount = Math.Round(job.TotalCost * (1m + markupPct / 100m), 2);
                     }
 
                     job.Profit = job.InvoiceAmount - job.TotalCost;
@@ -278,13 +295,14 @@ namespace AnchorPro.Services
                                     recipient = tenant?.ContactEmail;
                                 }
                             }
-                            recipient ??= "supervisor@anchorpro.com";
-
-                            await _emailService.SendEmailAsync(
-                                recipient,
-                                $"Job Completed: #{job.JobNumber}",
-                                $"Job #{job.JobNumber} has been completed by the technician."
-                            );
+                            if (!string.IsNullOrWhiteSpace(recipient))
+                            {
+                                await _emailService.SendEmailAsync(
+                                    recipient,
+                                    $"Job Completed: #{job.JobNumber}",
+                                    $"Job #{job.JobNumber} has been completed by the technician."
+                                );
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -376,13 +394,14 @@ namespace AnchorPro.Services
                             var techUser = await context.Users.FindAsync(job.AssignedTechnicianId);
                             recipient = techUser?.Email;
                         }
-                        recipient ??= "technician@anchorpro.com";
-
-                        await _emailService.SendEmailAsync(
-                            recipient,
-                            $"Job Assigned: #{job.JobNumber}",
-                            $"You have been assigned to Job #{job.JobNumber}. Check your task list."
-                        );
+                        if (!string.IsNullOrWhiteSpace(recipient))
+                        {
+                            await _emailService.SendEmailAsync(
+                                recipient,
+                                $"Job Assigned: #{job.JobNumber}",
+                                $"You have been assigned to Job #{job.JobNumber}. Check your task list."
+                            );
+                        }
                     }
                     catch (Exception ex)
                     {

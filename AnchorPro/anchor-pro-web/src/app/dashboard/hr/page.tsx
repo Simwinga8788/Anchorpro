@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { hrApi, departmentsApi, usersApi, equipmentApi, procurementApi, financeApi, uploadApi, settingsApi, tenantsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useDictionary } from '@/lib/DictionaryContext';
 import { hasPermission } from '@/lib/rbac';
 import {
   Users, FileText, DollarSign, Clock, Plus, Search,
@@ -47,9 +48,10 @@ function initials(first?: string, last?: string) {
   return `${first?.[0] ?? ''}${last?.[0] ?? ''}`.toUpperCase();
 }
 
+let _hrCurrency = 'ZMW';
 function fmt(n: number | undefined | null) {
-  if (n === null || n === undefined) return 'ZMW 0.00';
-  return `ZMW ${n.toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (n === null || n === undefined) return `${_hrCurrency} 0.00`;
+  return `${_hrCurrency} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function daysUntilExpiry(endDate?: string | null) {
@@ -62,6 +64,8 @@ function daysUntilExpiry(endDate?: string | null) {
 type Tab = 'employees' | 'contracts' | 'payroll' | 'team' | 'departments';
 
 export default function HRPage() {
+  const { currency } = useDictionary();
+  _hrCurrency = currency;
   const [activeTab, setActiveTab] = useState<Tab>('employees');
   const { user } = useAuth();
 
@@ -1245,7 +1249,7 @@ function TeamTab() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const AVAILABLE_ROLES = ['Admin', 'HR', 'Planner', 'Supervisor', 'Technician', 'Purchasing', 'Storeman'];
+  const AVAILABLE_ROLES = ['Admin', 'HR', 'Planner', 'Supervisor', 'Technician', 'Purchasing', 'Storeman', 'Finance'];
 
   const fetchUsers = async () => {
     try {

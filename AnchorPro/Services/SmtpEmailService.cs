@@ -48,13 +48,19 @@ namespace AnchorPro.Services
                    return await _settings.GetGlobalSettingAsync<T>(key, def);
                 }
 
-                var host = await GetConf("Smtp_Host", "smtp.gmail.com");
+                var host = await GetConf("Smtp_Host", "");
                 var port = await GetConf("Smtp_Port", 587);
                 var user = await GetConf("Smtp_User", "");
                 var passRaw = await GetConf("Smtp_Pass", "");
                 var pass = passRaw.Replace(" ", "").Trim(); 
-                var fromName = await GetConf("Email_From_Name", "Anchor Pro Production Planning");
+                var fromName = await GetConf("Email_From_Name", "Anchor Pro");
                 var fromEmail = await GetConf("Email_From_Address", user);
+
+                if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(pass))
+                {
+                    _logger.LogInformation("SMTP is not configured (missing Host/User/Pass). Skipping outbound email to {To} (Subject: {Subject}).", to, subject);
+                    return;
+                }
 
                 _logger.LogInformation("Attempting to send email via MailKit. Host: {Host}, Port: {Port}, User: {User}, From: {From}", host, port, user, fromEmail);
 

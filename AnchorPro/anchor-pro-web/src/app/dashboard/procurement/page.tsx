@@ -1,9 +1,10 @@
 'use client';
 
 import { Plus, Search, FileText, MoreHorizontal, Zap, Truck, Trash2, X, PackageCheck, ChevronDown, ChevronUp, ClipboardList, Check, Ban, AlertCircle } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { dashboardApi, procurementApi, departmentsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useDictionary } from '@/lib/DictionaryContext';
 import SlideOver from '@/components/SlideOver';
 import ResponsiveTable from '@/components/ResponsiveTable';
 import { hasPermission } from '@/lib/rbac';
@@ -41,6 +42,7 @@ export default function ProcurementPage() {
   
   // User authorization checks
   const roles = user?.roles || [];
+  const { currency } = useDictionary();
   const canApprove = hasPermission('/dashboard/procurement:approve_reject', user?.allowedRoutes || [], user?.isPlatformOwner ?? false);
   const canConvert = roles.some((r: string) => ['Admin', 'Purchasing', 'PlatformOwner'].includes(r));
   const isPowerUser = roles.some((r: string) => ['Admin', 'Finance', 'Supervisor', 'PlatformOwner'].includes(r));
@@ -555,7 +557,7 @@ export default function ProcurementPage() {
                     }} />
                   </div>
                   <div className="form-field">
-                    <label className="form-label" style={{ fontSize: 11 }}>Est. Unit Cost (ZMW)</label>
+                    <label className="form-label" style={{ fontSize: 11 }}>Est. Unit Cost ({currency})</label>
                     <input type="number" min={0} step="0.01" className="form-input" required value={item.estimatedUnitCost} onChange={e => {
                       const newItems = [...prFormData.items];
                       newItems[idx].estimatedUnitCost = parseFloat(e.target.value) || 0;
@@ -569,7 +571,7 @@ export default function ProcurementPage() {
 
           <div style={{ marginTop: 10, padding: 14, background: 'var(--surface-secondary)', borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>Total Estimated Amount:</span>
-            <span style={{ fontSize: 16, color: 'var(--accent-blue)', fontWeight: 700 }}>ZMW {prTotalEstimated.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span style={{ fontSize: 16, color: 'var(--accent-blue)', fontWeight: 700 }}>{currency} {prTotalEstimated.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
 
           <div style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -691,8 +693,8 @@ export default function ProcurementPage() {
                     const isOperational = !!pr.jobCardId;
 
                     return (
-                      <>
-                        <tr key={pr.id} style={{ cursor: 'pointer' }} onClick={() => setExpandedRequisitionId(isExpanded ? null : pr.id)}>
+                      <React.Fragment key={pr.id}>
+                        <tr style={{ cursor: 'pointer' }} onClick={() => setExpandedRequisitionId(isExpanded ? null : pr.id)}>
                           <td style={{ color: 'var(--accent-blue)', fontWeight: 600, fontSize: 13 }}>{pr.requisitionNumber}</td>
                           <td style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
                             {pr.requestedBy ? `${pr.requestedBy.firstName} ${pr.requestedBy.lastName}` : 'System'}
@@ -807,7 +809,7 @@ export default function ProcurementPage() {
                             </td>
                           </tr>
                         )}
-                      </>
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -874,8 +876,8 @@ export default function ProcurementPage() {
                     const isExpanded = expandedOrderId === order.id;
 
                     return (
-                      <>
-                        <tr key={order.id} style={{ cursor: 'pointer' }} onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}>
+                      <React.Fragment key={order.id}>
+                        <tr style={{ cursor: 'pointer' }} onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}>
                           <td style={{ color: 'var(--accent-blue)', fontWeight: 600, fontSize: 13 }}>{order.poNumber}</td>
                           <td style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{order.supplier?.name || 'Unknown Supplier'}</td>
                           <td><span className={`badge ${typeCfg.badge}`}>{typeCfg.label}</span></td>
@@ -933,8 +935,8 @@ export default function ProcurementPage() {
                                     <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '1fr 80px 100px 110px', gap: 12, padding: '8px 12px', borderRadius: 6, background: 'var(--bg-elevated)', fontSize: 12 }}>
                                       <span style={{ color: 'var(--text-primary)' }}>{item.description}</span>
                                       <span style={{ color: 'var(--text-muted)', textAlign: 'center' }}>Qty: {item.quantityOrdered}</span>
-                                      <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>K {item.unitCost?.toLocaleString()}/u</span>
-                                      <span style={{ color: 'var(--text-secondary)', textAlign: 'right', fontWeight: 600 }}>K {(item.unitCost * item.quantityOrdered)?.toLocaleString()}</span>
+                                      <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>{currency} {item.unitCost?.toLocaleString()}/u</span>
+                                      <span style={{ color: 'var(--text-secondary)', textAlign: 'right', fontWeight: 600 }}>{currency} {(item.unitCost * item.quantityOrdered)?.toLocaleString()}</span>
                                     </div>
                                   ))}
                                 </div>
@@ -946,7 +948,7 @@ export default function ProcurementPage() {
                             </td>
                           </tr>
                         )}
-                      </>
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

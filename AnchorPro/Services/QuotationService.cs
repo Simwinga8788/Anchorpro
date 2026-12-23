@@ -14,11 +14,13 @@ namespace AnchorPro.Services
     {
         private readonly IDbContextFactory<ApplicationDbContext> _factory;
         private readonly IFinancialService _financialService;
+        private readonly ICurrentTenantService _tenantService;
 
-        public QuotationService(IDbContextFactory<ApplicationDbContext> factory, IFinancialService financialService)
+        public QuotationService(IDbContextFactory<ApplicationDbContext> factory, IFinancialService financialService, ICurrentTenantService tenantService)
         {
             _factory = factory;
             _financialService = financialService;
+            _tenantService = tenantService;
         }
 
         public async Task<Quotation?> GetQuotationByIdAsync(int id)
@@ -99,15 +101,29 @@ namespace AnchorPro.Services
                 subtotal = job.InvoiceAmount > 0 ? job.InvoiceAmount : job.TotalCost;
             }
 
+            decimal taxRate = 16.00m;
+            var taxSetting = settings.FirstOrDefault(s => s.Key == "Fin.DefaultTaxRate");
+            if (taxSetting != null && decimal.TryParse(taxSetting.Value, out var tr) && tr >= 0)
+            {
+                taxRate = tr;
+            }
+
+            int validityDays = 30;
+            var validitySetting = settings.FirstOrDefault(s => s.Key == "Fin.DefaultQuoteValidityDays");
+            if (validitySetting != null && int.TryParse(validitySetting.Value, out var vd) && vd > 0)
+            {
+                validityDays = vd;
+            }
+
             var quotation = new Quotation
             {
                 QuotationNumber = qtnNumber,
                 JobCardId = jobId,
                 CustomerId = job.CustomerId,
                 QuoteDate = DateTime.UtcNow,
-                ExpiryDate = DateTime.UtcNow.AddDays(30),
+                ExpiryDate = DateTime.UtcNow.AddDays(validityDays),
                 Subtotal = subtotal,
-                TaxRate = 16.00m,
+                TaxRate = taxRate,
                 Status = QuotationStatus.Draft,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = userId,
@@ -127,25 +143,37 @@ namespace AnchorPro.Services
         {
             using var context = _factory.CreateDbContext();
             
+            // Resolve tenant strictly from current tenant context — never guess FirstOrDefault tenant
+            if (!quotation.TenantId.HasValue || quotation.TenantId == 0)
+            {
+                quotation.TenantId = _tenantService.TenantId;
+            }
+
+            var tenantSettings = quotation.TenantId.HasValue
+                ? await context.SystemSettings.Where(s => s.TenantId == quotation.TenantId).ToListAsync()
+                : new List<SystemSetting>();
+
+            var taxSetting = tenantSettings.FirstOrDefault(s => s.Key == "Fin.DefaultTaxRate");
+            if (taxSetting != null && decimal.TryParse(taxSetting.Value, out var tr) && tr >= 0)
+            {
+                quotation.TaxRate = tr;
+            }
+
+            var validitySetting = tenantSettings.FirstOrDefault(s => s.Key == "Fin.DefaultQuoteValidityDays");
+            int validityDays = (validitySetting != null && int.TryParse(validitySetting.Value, out var vd) && vd > 0) ? vd : 30;
+
             // Set defaults for ad-hoc creation
             quotation.QuotationNumber = $"QTN-AH-{DateTime.UtcNow:yyyyMMddHHmmss}";
             quotation.QuoteDate = DateTime.UtcNow;
             if (quotation.ExpiryDate == default)
-                quotation.ExpiryDate = DateTime.UtcNow.AddDays(30);
-            
+                quotation.ExpiryDate = DateTime.UtcNow.AddDays(validityDays);
+
             quotation.TaxAmount = Math.Round(quotation.Subtotal * (quotation.TaxRate / 100), 2);
             quotation.Total = quotation.Subtotal + quotation.TaxAmount;
-            
+
             quotation.Status = QuotationStatus.Draft;
             quotation.CreatedAt = DateTime.UtcNow;
             quotation.CreatedBy = userId;
-            
-            // Fetch first tenant id if missing
-            if (quotation.TenantId == 0)
-            {
-                var tenant = await context.Tenants.FirstOrDefaultAsync();
-                if (tenant != null) quotation.TenantId = tenant.Id;
-            }
 
             context.Quotations.Add(quotation);
             await context.SaveChangesAsync();
@@ -183,18 +211,35 @@ namespace AnchorPro.Services
                 quote.UpdatedBy = userId;
                 await context.SaveChangesAsync();
 
-                // Update the JobCard's InvoiceAmount to match the accepted quote subtotal
-                var job = await context.JobCards.FindAsync(quote.JobCardId);
-                if (job != null)
+                // Carry approved commercial value to the JobCard and authorize production planning
+                if (quote.JobCardId > 0)
                 {
-                    job.InvoiceAmount = quote.Subtotal;
-                    job.UpdatedAt = DateTime.UtcNow;
-                    job.UpdatedBy = userId;
-                    await context.SaveChangesAsync();
-                }
+                    var job = await context.JobCards.FindAsync(quote.JobCardId);
+                    if (job != null)
+                    {
+                        job.InvoiceAmount = quote.Subtotal;
+                        if (job.Status == JobStatus.Unscheduled)
+                        {
+                            job.Status = JobStatus.Scheduled;
+                        }
+                        job.UpdatedAt = DateTime.UtcNow;
+                        job.UpdatedBy = userId;
+                        await context.SaveChangesAsync();
+                    }
 
-                // Automatically generate the invoice
-                await _financialService.CreateInvoiceFromJobAsync(quote.JobCardId, userId);
+                    // Decision 2: By default, accepting a quotation authorizes production planning
+                    // without generating a full invoice prematurely. Organizations preferring the
+                    // legacy immediate-invoicing workflow can enable Fin.AutoInvoiceOnQuoteAccept.
+                    var autoInvoiceSetting = await context.SystemSettings
+                        .Where(s => s.TenantId == quote.TenantId && s.Key == "Fin.AutoInvoiceOnQuoteAccept")
+                        .Select(s => s.Value)
+                        .FirstOrDefaultAsync();
+
+                    if (string.Equals(autoInvoiceSetting, "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await _financialService.CreateInvoiceFromJobAsync(quote.JobCardId, userId);
+                    }
+                }
             }
         }
 

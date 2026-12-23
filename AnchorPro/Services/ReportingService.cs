@@ -550,6 +550,11 @@ namespace AnchorPro.Services
                     .Take(5)
                     .ToList();
 
+                var currency = await context.SystemSettings
+                    .Where(s => s.TenantId == tenantId && s.Key == "Org.Currency")
+                    .Select(s => s.Value)
+                    .FirstOrDefaultAsync() ?? "ZMW";
+
                 sb.Append($@"
                 <!-- Header -->
                 <div class='header'>
@@ -568,7 +573,7 @@ namespace AnchorPro.Services
                                 <span class='kpi-label'>Total POs</span>
                             </td>
                             <td class='kpi-cell success'>
-                                <span class='kpi-value'>ZMW {totalPoAmount:N0}</span>
+                                <span class='kpi-value'>{currency} {totalPoAmount:N0}</span>
                                 <span class='kpi-label'>Total Spend</span>
                             </td>
                             <td class='kpi-cell'>
@@ -604,7 +609,7 @@ namespace AnchorPro.Services
                             <tr>
                                 <td style='font-weight:700;'>{s.Name}</td>
                                 <td class='text-right'>{s.Count} POs</td>
-                                <td class='text-right fw-bold'>ZMW {s.Amount:N2}</td>
+                                <td class='text-right fw-bold'>{currency} {s.Amount:N2}</td>
                             </tr>");
                     }
                 }
@@ -687,6 +692,11 @@ namespace AnchorPro.Services
                         </thead>
                         <tbody>");
 
+                var deptCurrency = await context.SystemSettings
+                    .Where(s => s.TenantId == tenantId && s.Key == "Org.Currency")
+                    .Select(s => s.Value)
+                    .FirstOrDefaultAsync() ?? "ZMW";
+
                 foreach (var d in depts.OrderBy(x => x.Name))
                 {
                     var deptJobs = jobs.Where(j => j.Equipment?.DepartmentId == d.Id).ToList();
@@ -697,7 +707,7 @@ namespace AnchorPro.Services
                         <tr>
                             <td style='font-weight:700;'>{d.Name}</td>
                             <td class='text-right'>{deptJobs.Count} Jobs</td>
-                            <td class='text-right'>ZMW {deptSpend:N2}</td>
+                            <td class='text-right'>{deptCurrency} {deptSpend:N2}</td>
                             <td class='text-right'>
                                 <span class='badge {(safetyFlags > 0 ? "badge-high" : "badge-low")}'>
                                     {(safetyFlags > 0 ? $"{safetyFlags} INCIDENTS" : "SECURE")}
