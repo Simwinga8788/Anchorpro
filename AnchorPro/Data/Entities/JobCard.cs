@@ -36,16 +36,47 @@ namespace AnchorPro.Data.Entities
         public DateTime? ActualStartDate { get; set; }
         public DateTime? ActualEndDate { get; set; }
 
-        // Assigned Technician (Can be null initially)
+        // Assigned Technician (Primary — kept for backward compatibility; multi-tech crew via JobCardTechnicians)
         [MaxLength(85)]
         public string? AssignedTechnicianId { get; set; }
         public ApplicationUser? AssignedTechnician { get; set; }
+
+        // Phase 2: Intake, Diagnosis, Scope, Resource & Production Control Foundations (Phase 4 ready)
+        [MaxLength(1500)]
+        public string? ReportedFault { get; set; }
+
+        [MaxLength(1500)]
+        public string? InitialInspectionNotes { get; set; }
+
+        [MaxLength(1500)]
+        public string? Diagnosis { get; set; }
+
+        [MaxLength(2000)]
+        public string? RepairScope { get; set; }
+
+        [MaxLength(85)]
+        public string? SupervisorId { get; set; }
+        public ApplicationUser? Supervisor { get; set; }
+
+        public DateTime? RequiredCompletionDate { get; set; }
+
+        public int? WorkshopBayId { get; set; }
+        public WorkshopBay? WorkshopBay { get; set; }
+
+        public JobProductionStage ProductionStage { get; set; } = JobProductionStage.Intake;
+        public MaterialReadinessStatus MaterialReadiness { get; set; } = MaterialReadinessStatus.NotRequired;
+        public bool RequiresSafetyPermit { get; set; } = false;
+        public CommercialClearanceStatus CommercialClearance { get; set; } = CommercialClearanceStatus.NotRequired;
 
         // Navigation
         public ICollection<JobTask> JobTasks { get; set; } = new List<JobTask>();
         public ICollection<JobCardPart> JobCardParts { get; set; } = new List<JobCardPart>();
         public ICollection<JobAttachment> JobAttachments { get; set; } = new List<JobAttachment>();
         public ICollection<PurchaseRequisition> PurchaseRequisitions { get; set; } = new List<PurchaseRequisition>();
+        public ICollection<JobCardTechnician> JobCardTechnicians { get; set; } = new List<JobCardTechnician>();
+        public ICollection<QualityInspection> QualityInspections { get; set; } = new List<QualityInspection>();
+        public ICollection<ReworkRecord> ReworkRecords { get; set; } = new List<ReworkRecord>();
+        public EquipmentRelease? EquipmentRelease { get; set; }
 
         // Compliance
         public PermitToWork? PermitToWork { get; set; }

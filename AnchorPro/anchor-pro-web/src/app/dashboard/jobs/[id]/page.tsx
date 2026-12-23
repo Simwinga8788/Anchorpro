@@ -15,6 +15,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useDictionary } from '@/lib/DictionaryContext';
 import { hasPermission } from '@/lib/rbac';
 import ResponsiveTable from '@/components/ResponsiveTable';
+import JobExecutionPanel from '@/components/JobExecutionPanel';
 
 const statusConfig: Record<number, { label: string; badge: string; dot: string; icon: React.ReactNode; value: number }> = {
   0: { label: 'Unscheduled', badge: 'badge-muted',   dot: 'muted',   icon: <Clock size={12} />,         value: 0 },
@@ -303,6 +304,8 @@ export default function JobDetailPage() {
         setPmMeterPrompt(parsed.details || { planName: 'Preventive Maintenance Plan' });
         setPmCompletionMeter(parsed.details?.latestRawMeterReading != null ? String(parsed.details.latestRawMeterReading) : '');
         setPmConfirmEstimated(false);
+      } else if (parsed.code === 'SAFETY_PERMIT_REQUIRED' || parsed.code === 'SAFETY_CHECKS_INCOMPLETE') {
+        toast.error(`Safety Gate Blocked: ${parsed.message}`);
       } else {
         toast.error('Status change failed: ' + parsed.message);
       }
@@ -354,7 +357,7 @@ export default function JobDetailPage() {
       await jobTasksApi.complete(taskId, !currentComplete);
       await loadJobDetails();
     } catch (err: any) {
-      alert('Failed to update task: ' + err.message);
+      toast.error(parseApiError(err).message || 'Failed to update task');
     }
   };
 
@@ -722,6 +725,13 @@ export default function JobDetailPage() {
           )}
         </div>
       </div>
+
+      {/* ── Phase 2 Workshop Execution, WBS, Material Readiness & 4-Stage Release Panel ── */}
+      <JobExecutionPanel
+        job={job}
+        technicians={technicians}
+        onRefreshJob={loadJobDetails}
+      />
 
       <div style={{
         display: 'grid',

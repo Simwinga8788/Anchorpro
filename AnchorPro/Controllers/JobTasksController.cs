@@ -59,8 +59,15 @@ namespace AnchorPro.Controllers
         public async Task<ActionResult> Complete(int id, [FromQuery] bool isCompleted = true)
         {
             var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "API_User";
-            await _taskService.CompleteTaskAsync(id, userId, isCompleted);
-            return NoContent();
+            try
+            {
+                await _taskService.CompleteTaskAsync(id, userId, isCompleted);
+                return NoContent();
+            }
+            catch (AnchorPro.Data.Models.ConflictDomainException ex)
+            {
+                return Conflict(new { message = ex.Message });
+            }
         }
 
         [HttpDelete("{id}")]

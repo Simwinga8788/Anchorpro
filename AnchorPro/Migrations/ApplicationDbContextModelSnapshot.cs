@@ -579,12 +579,18 @@ namespace AnchorPro.Migrations
                     b.Property<DateTime?>("EndTime")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<int?>("EquipmentId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("JobTaskId")
                         .HasColumnType("integer");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<int>("ResponsibilityArea")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("StartTime")
                         .HasColumnType("timestamp without time zone");
@@ -602,6 +608,8 @@ namespace AnchorPro.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DowntimeCategoryId");
+
+                    b.HasIndex("EquipmentId");
 
                     b.HasIndex("JobTaskId");
 
@@ -1139,6 +1147,100 @@ namespace AnchorPro.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.EquipmentRelease", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CommercialClearanceStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CommercialClearedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CommercialClearedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("CustomerIdNumber")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<int>("EquipmentId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GatePassNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("JobCardId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("QualityApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("QualityApprovedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("ReceivedByCustomerName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal?>("ReleaseMeterReading")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("ReleaseNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ReleasedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<DateTime?>("WorkCompletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EquipmentId");
+
+                    b.HasIndex("JobCardId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EquipmentReleases_JobCardId");
+
+                    b.HasIndex("TenantId", "GatePassNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EquipmentReleases_Tenant_GatePass");
+
+                    b.ToTable("EquipmentReleases");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.Expense", b =>
                 {
                     b.Property<int>("Id")
@@ -1234,6 +1336,9 @@ namespace AnchorPro.Migrations
                         .HasColumnType("character varying(50)");
 
                     b.Property<int>("QuantityOnHand")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("QuantityReserved")
                         .HasColumnType("integer");
 
                     b.Property<int>("ReorderLevel")
@@ -1470,6 +1575,9 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int>("CommercialClearance")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("ContractId")
                         .HasColumnType("integer");
 
@@ -1487,6 +1595,10 @@ namespace AnchorPro.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Diagnosis")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
                     b.Property<decimal>("DirectPurchaseCost")
                         .HasColumnType("decimal(18,2)");
 
@@ -1495,6 +1607,10 @@ namespace AnchorPro.Migrations
 
                     b.Property<decimal>("EstimatedLaborHours")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("InitialInspectionNotes")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
 
                     b.Property<decimal>("InvoiceAmount")
                         .HasColumnType("decimal(18,2)");
@@ -1509,10 +1625,16 @@ namespace AnchorPro.Migrations
                     b.Property<decimal>("LaborCost")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("MaterialReadiness")
+                        .HasColumnType("integer");
+
                     b.Property<decimal>("PartsCost")
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<int>("Priority")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProductionStage")
                         .HasColumnType("integer");
 
                     b.Property<decimal>("Profit")
@@ -1520,6 +1642,20 @@ namespace AnchorPro.Migrations
 
                     b.Property<decimal>("ProfitMarginPercent")
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("RepairScope")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ReportedFault")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<DateTime?>("RequiredCompletionDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("RequiresSafetyPermit")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime?>("ScheduledEndDate")
                         .HasColumnType("timestamp without time zone");
@@ -1532,6 +1668,10 @@ namespace AnchorPro.Migrations
 
                     b.Property<decimal>("SubcontractingCost")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("SupervisorId")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
 
                     b.Property<int?>("TenantId")
                         .HasColumnType("integer");
@@ -1546,6 +1686,9 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int?>("WorkshopBayId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedTechnicianId");
@@ -1557,6 +1700,13 @@ namespace AnchorPro.Migrations
                     b.HasIndex("EquipmentId");
 
                     b.HasIndex("JobTypeId");
+
+                    b.HasIndex("SupervisorId");
+
+                    b.HasIndex("WorkshopBayId");
+
+                    b.HasIndex("TenantId", "ProductionStage")
+                        .HasDatabaseName("IX_JobCards_Tenant_ProductionStage");
 
                     b.ToTable("JobCards");
                 });
@@ -1585,6 +1735,12 @@ namespace AnchorPro.Migrations
                     b.Property<int>("JobCardId")
                         .HasColumnType("integer");
 
+                    b.Property<int>("QuantityReserved")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("QuantityReturned")
+                        .HasColumnType("integer");
+
                     b.Property<int>("QuantityUsed")
                         .HasColumnType("integer");
 
@@ -1610,6 +1766,62 @@ namespace AnchorPro.Migrations
                     b.ToTable("JobCardParts");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.JobCardTechnician", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AllocatedHours")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("JobCardId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RoleOnJob")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("TechnicianId")
+                        .IsRequired()
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TechnicianId");
+
+                    b.HasIndex("JobCardId", "TechnicianId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_JobCardTechnicians_Job_Tech");
+
+                    b.ToTable("JobCardTechnicians");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.JobTask", b =>
                 {
                     b.Property<int>("Id")
@@ -1621,8 +1833,19 @@ namespace AnchorPro.Migrations
                     b.Property<int>("ActualDurationMinutes")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("ActualStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("AssignedTechnicianId")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CompletionNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone");
@@ -1630,6 +1853,13 @@ namespace AnchorPro.Migrations
                     b.Property<string>("CreatedBy")
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
+
+                    b.Property<string>("DelayReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("DependsOnTaskId")
+                        .HasColumnType("integer");
 
                     b.Property<int>("EstimatedDurationMinutes")
                         .HasColumnType("integer");
@@ -1651,7 +1881,20 @@ namespace AnchorPro.Migrations
                     b.Property<string>("PhotoPath")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("PlannedEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("PlannedStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("RequiredSkill")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TaskStatus")
                         .HasColumnType("integer");
 
                     b.Property<int?>("TenantId")
@@ -1666,9 +1909,16 @@ namespace AnchorPro.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssignedTechnicianId");
+
+                    b.HasIndex("DependsOnTaskId");
+
                     b.HasIndex("JobCardId");
 
-                    b.ToTable("JobTasks");
+                    b.ToTable("JobTasks", t =>
+                        {
+                            t.HasCheckConstraint("CK_JobTasks_NotSelfDependency", "\"DependsOnTaskId\" IS NULL OR \"DependsOnTaskId\" <> \"Id\"");
+                        });
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.JobType", b =>
@@ -2500,6 +2750,78 @@ namespace AnchorPro.Migrations
                     b.ToTable("PurchaseRequisitionItems");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.QualityInspection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ChecklistJson")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("DefectsSummary")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<DateTime>("InspectionDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("InspectorName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("InspectorUserId")
+                        .IsRequired()
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("JobCardId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Result")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SupervisorSignOffAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("SupervisorSignOffBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TestResultsNotes")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobCardId");
+
+                    b.HasIndex("TenantId", "JobCardId", "InspectionDate")
+                        .HasDatabaseName("IX_QualityInspections_Tenant_Job_Date");
+
+                    b.ToTable("QualityInspections");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.Quotation", b =>
                 {
                     b.Property<int>("Id")
@@ -2637,6 +2959,79 @@ namespace AnchorPro.Migrations
                     b.HasIndex("DepartmentId");
 
                     b.ToTable("ReportDefinitions");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ReworkRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AdditionalCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("AdditionalHours")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<string>("AssignedTechnicianId")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsResolved")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("JobCardId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QualityInspectionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ResolvedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("RootCause")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignedTechnicianId");
+
+                    b.HasIndex("JobCardId");
+
+                    b.HasIndex("QualityInspectionId");
+
+                    b.ToTable("ReworkRecords");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.SubscriptionPlan", b =>
@@ -3331,6 +3726,65 @@ namespace AnchorPro.Migrations
                     b.ToTable("VendorBills");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.WorkshopBay", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BayType")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<int>("CapacityUnits")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("EquipmentCapabilityNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_WorkshopBays_Tenant_Code");
+
+                    b.ToTable("WorkshopBays");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
                 {
                     b.Property<int>("Id")
@@ -3572,6 +4026,11 @@ namespace AnchorPro.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("AnchorPro.Data.Entities.Equipment", "Equipment")
+                        .WithMany()
+                        .HasForeignKey("EquipmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("AnchorPro.Data.Entities.JobTask", "JobTask")
                         .WithMany("DowntimeEntries")
                         .HasForeignKey("JobTaskId")
@@ -3579,6 +4038,8 @@ namespace AnchorPro.Migrations
                         .IsRequired();
 
                     b.Navigation("DowntimeCategory");
+
+                    b.Navigation("Equipment");
 
                     b.Navigation("JobTask");
                 });
@@ -3671,6 +4132,25 @@ namespace AnchorPro.Migrations
                     b.Navigation("JobCard");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.EquipmentRelease", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Equipment", "Equipment")
+                        .WithMany()
+                        .HasForeignKey("EquipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
+                        .WithOne("EquipmentRelease")
+                        .HasForeignKey("AnchorPro.Data.Entities.EquipmentRelease", "JobCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Equipment");
+
+                    b.Navigation("JobCard");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.Expense", b =>
                 {
                     b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
@@ -3749,6 +4229,16 @@ namespace AnchorPro.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("AnchorPro.Data.ApplicationUser", "Supervisor")
+                        .WithMany()
+                        .HasForeignKey("SupervisorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkshopBay", "WorkshopBay")
+                        .WithMany()
+                        .HasForeignKey("WorkshopBayId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("AssignedTechnician");
 
                     b.Navigation("Contract");
@@ -3758,6 +4248,10 @@ namespace AnchorPro.Migrations
                     b.Navigation("Equipment");
 
                     b.Navigation("JobType");
+
+                    b.Navigation("Supervisor");
+
+                    b.Navigation("WorkshopBay");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.JobCardPart", b =>
@@ -3779,13 +4273,46 @@ namespace AnchorPro.Migrations
                     b.Navigation("JobCard");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.JobCardTechnician", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
+                        .WithMany("JobCardTechnicians")
+                        .HasForeignKey("JobCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.ApplicationUser", "Technician")
+                        .WithMany()
+                        .HasForeignKey("TechnicianId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("JobCard");
+
+                    b.Navigation("Technician");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.JobTask", b =>
                 {
+                    b.HasOne("AnchorPro.Data.ApplicationUser", "AssignedTechnician")
+                        .WithMany()
+                        .HasForeignKey("AssignedTechnicianId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.JobTask", "DependsOnTask")
+                        .WithMany()
+                        .HasForeignKey("DependsOnTaskId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
                         .WithMany("JobTasks")
                         .HasForeignKey("JobCardId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("AssignedTechnician");
+
+                    b.Navigation("DependsOnTask");
 
                     b.Navigation("JobCard");
                 });
@@ -3993,6 +4520,17 @@ namespace AnchorPro.Migrations
                     b.Navigation("PurchaseRequisition");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.QualityInspection", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
+                        .WithMany("QualityInspections")
+                        .HasForeignKey("JobCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("JobCard");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.Quotation", b =>
                 {
                     b.HasOne("AnchorPro.Data.Entities.Customer", "Customer")
@@ -4017,6 +4555,31 @@ namespace AnchorPro.Migrations
                         .HasForeignKey("DepartmentId");
 
                     b.Navigation("Department");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ReworkRecord", b =>
+                {
+                    b.HasOne("AnchorPro.Data.ApplicationUser", "AssignedTechnician")
+                        .WithMany()
+                        .HasForeignKey("AssignedTechnicianId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
+                        .WithMany("ReworkRecords")
+                        .HasForeignKey("JobCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.QualityInspection", "QualityInspection")
+                        .WithMany()
+                        .HasForeignKey("QualityInspectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("AssignedTechnician");
+
+                    b.Navigation("JobCard");
+
+                    b.Navigation("QualityInspection");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.TenantSubscription", b =>
@@ -4209,15 +4772,23 @@ namespace AnchorPro.Migrations
 
             modelBuilder.Entity("AnchorPro.Data.Entities.JobCard", b =>
                 {
+                    b.Navigation("EquipmentRelease");
+
                     b.Navigation("JobAttachments");
 
                     b.Navigation("JobCardParts");
+
+                    b.Navigation("JobCardTechnicians");
 
                     b.Navigation("JobTasks");
 
                     b.Navigation("PermitToWork");
 
                     b.Navigation("PurchaseRequisitions");
+
+                    b.Navigation("QualityInspections");
+
+                    b.Navigation("ReworkRecords");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.JobTask", b =>

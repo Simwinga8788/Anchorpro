@@ -79,7 +79,15 @@ namespace AnchorPro.Services
             var task = await context.JobTasks.FindAsync(taskId);
             if (task != null)
             {
+                if (isCompleted && task.DependsOnTaskId.HasValue)
+                {
+                    var pred = await context.JobTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == task.DependsOnTaskId.Value);
+                    if (pred != null && !pred.IsCompleted)
+                        throw new AnchorPro.Data.Models.ConflictDomainException(
+                            $"Task '{task.Name}' depends on '{pred.Name}', which must be completed first.");
+                }
                 task.IsCompleted = isCompleted;
+                task.TaskStatus = isCompleted ? AnchorPro.Data.Enums.JobTaskStatus.Completed : AnchorPro.Data.Enums.JobTaskStatus.Pending;
                 task.CompletedAt = isCompleted ? DateTime.UtcNow : null;
                 task.UpdatedAt = DateTime.UtcNow;
                 task.UpdatedBy = userId;

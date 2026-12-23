@@ -20,6 +20,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Entities.ComponentHistoryRecord> ComponentHistoryRecords { get; set; }
     public DbSet<Entities.EquipmentMeterReading> EquipmentMeterReadings { get; set; }
     public DbSet<Entities.MaintenancePlan> MaintenancePlans { get; set; }
+    public DbSet<Entities.WorkshopBay> WorkshopBays { get; set; }
+    public DbSet<Entities.JobCardTechnician> JobCardTechnicians { get; set; }
+    public DbSet<Entities.QualityInspection> QualityInspections { get; set; }
+    public DbSet<Entities.ReworkRecord> ReworkRecords { get; set; }
+    public DbSet<Entities.EquipmentRelease> EquipmentReleases { get; set; }
     public DbSet<Entities.JobType> JobTypes { get; set; }
     public DbSet<Entities.DowntimeCategory> DowntimeCategories { get; set; }
     public DbSet<Entities.JobCard> JobCards { get; set; }
@@ -309,6 +314,129 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 .IsUnique()
                 .HasFilter("\"ActiveJobCardId\" IS NOT NULL")
                 .HasDatabaseName("UX_MaintenancePlans_ActiveJobCardId");
+        });
+
+        // ── Phase 2: Job Card WBS, Material Readiness, Safety & QC Release ───
+        builder.Entity<WorkshopBay>(entity =>
+        {
+            entity.HasIndex(b => new { b.TenantId, b.Code })
+                .IsUnique()
+                .HasDatabaseName("UX_WorkshopBays_Tenant_Code");
+        });
+
+        builder.Entity<JobCard>(entity =>
+        {
+            entity.HasOne(j => j.Supervisor)
+                .WithMany()
+                .HasForeignKey(j => j.SupervisorId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(j => j.WorkshopBay)
+                .WithMany()
+                .HasForeignKey(j => j.WorkshopBayId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(j => new { j.TenantId, j.ProductionStage })
+                .HasDatabaseName("IX_JobCards_Tenant_ProductionStage");
+        });
+
+        builder.Entity<JobTask>(entity =>
+        {
+            entity.HasOne(t => t.AssignedTechnician)
+                .WithMany()
+                .HasForeignKey(t => t.AssignedTechnicianId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(t => t.DependsOnTask)
+                .WithMany()
+                .HasForeignKey(t => t.DependsOnTaskId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_JobTasks_NotSelfDependency",
+                "\"DependsOnTaskId\" IS NULL OR \"DependsOnTaskId\" <> \"Id\""));
+        });
+
+        builder.Entity<JobCardTechnician>(entity =>
+        {
+            entity.Property(jt => jt.AllocatedHours).HasPrecision(8, 2);
+
+            entity.HasOne(jt => jt.JobCard)
+                .WithMany(j => j.JobCardTechnicians)
+                .HasForeignKey(jt => jt.JobCardId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(jt => jt.Technician)
+                .WithMany()
+                .HasForeignKey(jt => jt.TechnicianId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(jt => new { jt.JobCardId, jt.TechnicianId })
+                .IsUnique()
+                .HasDatabaseName("UX_JobCardTechnicians_Job_Tech");
+        });
+
+        builder.Entity<QualityInspection>(entity =>
+        {
+            entity.HasOne(q => q.JobCard)
+                .WithMany(j => j.QualityInspections)
+                .HasForeignKey(q => q.JobCardId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(q => new { q.TenantId, q.JobCardId, q.InspectionDate })
+                .HasDatabaseName("IX_QualityInspections_Tenant_Job_Date");
+        });
+
+        builder.Entity<ReworkRecord>(entity =>
+        {
+            entity.Property(r => r.AdditionalHours).HasPrecision(8, 2);
+            entity.Property(r => r.AdditionalCost).HasPrecision(18, 2);
+
+            entity.HasOne(r => r.JobCard)
+                .WithMany(j => j.ReworkRecords)
+                .HasForeignKey(r => r.JobCardId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.QualityInspection)
+                .WithMany()
+                .HasForeignKey(r => r.QualityInspectionId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(r => r.AssignedTechnician)
+                .WithMany()
+                .HasForeignKey(r => r.AssignedTechnicianId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<EquipmentRelease>(entity =>
+        {
+            entity.Property(r => r.ReleaseMeterReading).HasPrecision(12, 2);
+
+            entity.HasOne(r => r.JobCard)
+                .WithOne(j => j.EquipmentRelease)
+                .HasForeignKey<EquipmentRelease>(r => r.JobCardId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.Equipment)
+                .WithMany()
+                .HasForeignKey(r => r.EquipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(r => r.JobCardId)
+                .IsUnique()
+                .HasDatabaseName("UX_EquipmentReleases_JobCardId");
+
+            entity.HasIndex(r => new { r.TenantId, r.GatePassNumber })
+                .IsUnique()
+                .HasDatabaseName("UX_EquipmentReleases_Tenant_GatePass");
+        });
+
+        builder.Entity<DowntimeEntry>(entity =>
+        {
+            entity.HasOne(d => d.Equipment)
+                .WithMany()
+                .HasForeignKey(d => d.EquipmentId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 

@@ -109,13 +109,14 @@ namespace AnchorPro.Services
                                 recipient = tenant?.ContactEmail;
                             }
                         }
-                        recipient ??= "purchasing@anchorpro.com";
-
-                        await _emailService.SendEmailAsync(
-                            recipient,
-                            $"Low Stock Alert: {item.Name}",
-                            $"Warning: Stock for {item.Name} ({item.PartNumber}) has dropped to {item.QuantityOnHand}. Reorder Level is {item.ReorderLevel}."
-                        );
+                        if (!string.IsNullOrWhiteSpace(recipient))
+                        {
+                            await _emailService.SendEmailAsync(
+                                recipient,
+                                $"Low Stock Alert: {item.Name}",
+                                $"Warning: Stock for {item.Name} ({item.PartNumber}) has dropped to {item.QuantityOnHand}. Reorder Level is {item.ReorderLevel}."
+                            );
+                        }
                     }
                     catch (Exception ex)
                     {

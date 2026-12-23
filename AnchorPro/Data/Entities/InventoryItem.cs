@@ -18,6 +18,9 @@ namespace AnchorPro.Data.Entities
 
         public int QuantityOnHand { get; set; }
 
+        /// <summary>Stock reserved for scheduled/active Job Cards; Available = QuantityOnHand - QuantityReserved.</summary>
+        public int QuantityReserved { get; set; } = 0;
+
         public int ReorderLevel { get; set; } = 5;
 
         [Column(TypeName = "decimal(18,2)")]

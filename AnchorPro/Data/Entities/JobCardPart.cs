@@ -12,6 +12,10 @@ namespace AnchorPro.Data.Entities
 
         public int QuantityUsed { get; set; }
 
+        public int QuantityReserved { get; set; } = 0;
+
+        public int QuantityReturned { get; set; } = 0;
+
         [Column(TypeName = "decimal(18,2)")]
         public decimal UnitCostSnapshot { get; set; }
 

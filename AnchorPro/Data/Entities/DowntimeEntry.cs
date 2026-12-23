@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel.DataAnnotations;
+using AnchorPro.Data.Enums;
 
 namespace AnchorPro.Data.Entities
 {
@@ -10,6 +11,11 @@ namespace AnchorPro.Data.Entities
 
         public int DowntimeCategoryId { get; set; }
         public DowntimeCategory? DowntimeCategory { get; set; }
+
+        public DowntimeResponsibilityArea ResponsibilityArea { get; set; } = DowntimeResponsibilityArea.WorkshopOperations;
+
+        public int? EquipmentId { get; set; }
+        public Equipment? Equipment { get; set; }
 
         public DateTime StartTime { get; set; }
         public DateTime? EndTime { get; set; } // Null if currently active

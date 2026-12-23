@@ -838,3 +838,38 @@ export const financeApi = {
   getProfitAndLoss:       (month: number, year: number) => apiFetch<any>(`/api/finance/profit-and-loss?month=${month}&year=${year}`),
 };
 
+// ─── Workshop Execution API (Phase 2) ── /api/workshop ─────────────────────────
+export const workshopApi = {
+  // Workshop Bays
+  getBays:              ()                                          => apiFetch<any[]>('/api/workshop/bays'),
+  createBay:            (data: any)                                 => apiPost<any>('/api/workshop/bays', data),
+  updateBay:            (id: number, data: any)                     => apiPut<any>(`/api/workshop/bays/${id}`, data),
+  seedStandardBays:     ()                                          => apiPost<any[]>('/api/workshop/bays/seed-standard', {}),
+
+  // Job Execution Overview & Intake/Scope
+  getJobExecution:      (jobCardId: number)                         => apiFetch<any>(`/api/workshop/jobs/${jobCardId}/execution`),
+  updateJobIntake:      (jobCardId: number, data: any)              => apiPut<any>(`/api/workshop/jobs/${jobCardId}/intake`, data),
+
+  // Multi-Technician Crew
+  assignCrew:           (jobCardId: number, data: any)              => apiPost<any>(`/api/workshop/jobs/${jobCardId}/crew`, data),
+  removeCrew:           (jobCardId: number, crewEntryId: number)    => apiDelete(`/api/workshop/jobs/${jobCardId}/crew/${crewEntryId}`),
+
+  // WBS Task Management
+  updateTaskWbs:        (taskId: number, data: any)                 => apiPut<any>(`/api/workshop/tasks/${taskId}/wbs`, data),
+
+  // Material Reservations & Returns
+  reservePart:          (jobCardPartId: number)                     => apiPost<any>(`/api/workshop/parts/${jobCardPartId}/reserve`, {}),
+  releaseReservation:   (jobCardPartId: number)                     => apiPost<any>(`/api/workshop/parts/${jobCardPartId}/release-reservation`, {}),
+  returnPart:           (jobCardPartId: number, quantityToReturn: number) =>
+    apiPost<any>(`/api/workshop/parts/${jobCardPartId}/return`, { quantityToReturn }),
+
+  // Quality Control, Rework & 4-Stage Release
+  recordQcInspection:   (jobCardId: number, data: any)              => apiPost<any>(`/api/workshop/jobs/${jobCardId}/qc-inspections`, data),
+  signOffQcInspection:  (inspectionId: number)                      => apiPost<any>(`/api/workshop/qc-inspections/${inspectionId}/sign-off`, {}),
+  createRework:         (jobCardId: number, data: any)              => apiPost<any>(`/api/workshop/jobs/${jobCardId}/rework`, data),
+  resolveRework:        (reworkId: number, data: any)               => apiPost<any>(`/api/workshop/rework/${reworkId}/resolve`, data),
+  clearCommercial:      (jobCardId: number, data: any)              => apiPost<any>(`/api/workshop/jobs/${jobCardId}/commercial-clearance`, data),
+  releaseEquipment:     (jobCardId: number, data: any)              => apiPost<any>(`/api/workshop/jobs/${jobCardId}/release`, data),
+};
+
+

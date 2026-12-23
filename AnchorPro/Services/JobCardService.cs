@@ -13,19 +13,22 @@ namespace AnchorPro.Services
         private readonly IEmailService _emailService;
         private readonly ISettingsService _settingsService;
         private readonly IEquipmentAssetService _equipmentAssetService;
+        private readonly IWorkshopExecutionService _executionService;
 
         public JobCardService(
             IDbContextFactory<ApplicationDbContext> factory,
             IInventoryService inventoryService,
             IEmailService emailService,
             ISettingsService settingsService,
-            IEquipmentAssetService equipmentAssetService)
+            IEquipmentAssetService equipmentAssetService,
+            IWorkshopExecutionService executionService)
         {
             _factory = factory;
             _inventoryService = inventoryService;
             _emailService = emailService;
             _settingsService = settingsService;
             _equipmentAssetService = equipmentAssetService;
+            _executionService = executionService;
         }
 
         public async Task<List<JobCard>> GetAllJobCardsAsync()
@@ -35,6 +38,7 @@ namespace AnchorPro.Services
                 .Include(j => j.Equipment)
                 .Include(j => j.JobType)
                 .Include(j => j.AssignedTechnician)
+                .Include(j => j.WorkshopBay)
                 .OrderByDescending(j => j.CreatedAt)
                 .AsNoTracking()
                 .ToListAsync();
@@ -49,6 +53,9 @@ namespace AnchorPro.Services
                 .Include(j => j.Customer)
                 .Include(j => j.Contract)
                 .Include(j => j.AssignedTechnician)
+                .Include(j => j.WorkshopBay)
+                .Include(j => j.JobTasks)
+                    .ThenInclude(t => t.AssignedTechnician)
                 .Include(j => j.JobTasks)
                     .ThenInclude(t => t.DowntimeEntries)
                     .ThenInclude(d => d.DowntimeCategory)
@@ -188,11 +195,24 @@ namespace AnchorPro.Services
                     throw new InvalidOperationException("All tasks must be completed before finishing the job.");
                 }
 
+                // Phase 2 Safety / LOTO Pre-Start Gate
+                if (status == JobStatus.InProgress)
+                {
+                    await _executionService.ValidateSafetyGateForStartAsync(context, job);
+                    job.ProductionStage = JobProductionStage.InExecution;
+                }
+
                 // Phase 1 PM Lifecycle Hook (validates completion meter baseline BEFORE persisting status change)
                 if (status == JobStatus.Completed || status == JobStatus.Cancelled)
                 {
                     await _equipmentAssetService.HandleJobStatusTransitionForPmAsync(
                         context, job, status, userId, completionMeterReading, confirmEstimatedBaseline);
+                }
+
+                // Phase 2 4-Stage QC & Release Separation (Completion moves to AwaitingQualityInspection, never auto-released)
+                if (status == JobStatus.Completed)
+                {
+                    await _executionService.EnsureReleaseDraftOnWorkCompletedAsync(context, job, userId);
                 }
 
                 // Logic: Set Actual timestamps
@@ -492,6 +512,7 @@ namespace AnchorPro.Services
             }
 
             await context.SaveChangesAsync();
+            await _executionService.RecalculateMaterialReadinessAsync(context, jobCardId);
         }
 
         public async Task IssuePartAsync(int jobCardPartId, string userId)
@@ -512,15 +533,22 @@ namespace AnchorPro.Services
                 throw new InvalidOperationException($"Insufficient stock for '{part.InventoryItem.Name}'. Available: {part.InventoryItem.QuantityOnHand}, Requested: {part.QuantityUsed}");
             }
 
-            // Deduct stock
+            // Deduct stock and release any prior reservation held by this part line
             var jobNo = part.JobCard?.JobNumber ?? part.JobCardId.ToString();
             await _inventoryService.AdjustStockAsync(part.InventoryItemId, -part.QuantityUsed, userId, $"Issued for Job #{jobNo}");
+
+            if (part.QuantityReserved > 0 && part.InventoryItem != null)
+            {
+                part.InventoryItem.QuantityReserved = Math.Max(0, part.InventoryItem.QuantityReserved - part.QuantityReserved);
+                part.QuantityReserved = 0;
+            }
 
             part.IsIssued = true;
             part.UpdatedAt = DateTime.UtcNow;
             part.UpdatedBy = userId;
 
             await context.SaveChangesAsync();
+            await _executionService.RecalculateMaterialReadinessAsync(context, part.JobCardId);
         }
 
         public async Task RemovePartFromJobAsync(int jobCardPartId, string userId = "System")
@@ -532,6 +560,13 @@ namespace AnchorPro.Services
 
             if (part != null)
             {
+                var jcId = part.JobCardId;
+                if (part.QuantityReserved > 0)
+                {
+                    var invItem = await context.InventoryItems.FindAsync(part.InventoryItemId);
+                    if (invItem != null)
+                        invItem.QuantityReserved = Math.Max(0, invItem.QuantityReserved - part.QuantityReserved);
+                }
                 if (part.IsIssued)
                 {
                     // Refund stock
@@ -540,6 +575,7 @@ namespace AnchorPro.Services
                 }
                 context.JobCardParts.Remove(part);
                 await context.SaveChangesAsync();
+                await _executionService.RecalculateMaterialReadinessAsync(context, jcId);
             }
         }
 

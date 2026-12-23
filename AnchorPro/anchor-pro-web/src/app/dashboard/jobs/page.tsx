@@ -14,6 +14,7 @@ import { hasPermission } from '@/lib/rbac';
 import Modal from '@/components/Modal';
 import JobCardForm from '@/components/JobCardForm';
 import ResponsiveTable from '@/components/ResponsiveTable';
+import { PRODUCTION_STAGES, MATERIAL_READINESS_BADGES } from '@/components/JobExecutionPanel';
 
 const STATUSES = ['All', 'Unscheduled', 'Scheduled', 'In Progress', 'Completed', 'Cancelled', 'On Hold'];
 const PRIORITIES = ['All', 'Low', 'Normal', 'High', 'Critical'];
@@ -619,6 +620,7 @@ export default function JobCardsPage() {
               <th>Type</th>
               <th>{t('Technicians', 'Technician')}</th>
               <th>Scheduled Start</th>
+              <th>Readiness & Bay</th>
               <th>Priority</th>
               <th>Status</th>
               <th style={{ textAlign: 'right' }}>Total Cost</th>
@@ -627,12 +629,14 @@ export default function JobCardsPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={isTechnician ? 9 : 10} style={{ textAlign: 'center', padding: '40px 0' }}>Loading {jobsLabel.toLowerCase()}...</td></tr>
+              <tr><td colSpan={isTechnician ? 10 : 11} style={{ textAlign: 'center', padding: '40px 0' }}>Loading {jobsLabel.toLowerCase()}...</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={isTechnician ? 9 : 10} style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>No jobs found</td></tr>
+              <tr><td colSpan={isTechnician ? 10 : 11} style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>No jobs found</td></tr>
             ) : filtered.map(job => {
               const sc = statusConfig[job.status] ?? statusConfig[0];
               const pc = priorityConfig[job.priority] ?? priorityConfig[1];
+              const matBadge = MATERIAL_READINESS_BADGES[job.materialReadiness ?? 0] ?? MATERIAL_READINESS_BADGES[0];
+              const stageBadge = PRODUCTION_STAGES[job.productionStage ?? 0];
               const techName = job.assignedTechnician
                 ? (job.assignedTechnician.firstName
                     ? `${job.assignedTechnician.firstName} ${job.assignedTechnician.lastName ?? ''}`.trim()
@@ -662,8 +666,23 @@ export default function JobCardsPage() {
                   <td style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>
                     {job.scheduledStartDate ? new Date(job.scheduledStartDate).toLocaleDateString() : '—'}
                   </td>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
+                      <span className={`badge ${matBadge.badge}`} style={{ fontSize: 10.5 }}>{matBadge.label}</span>
+                      {job.workshopBay?.code && (
+                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{job.workshopBay.code}</span>
+                      )}
+                    </div>
+                  </td>
                   <td><span className={`badge ${pc.badge}`}>{pc.label}</span></td>
-                  <td><span className={`badge ${sc.badge}`}><span className={`status-dot ${sc.dot}`} />{sc.label}</span></td>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
+                      <span className={`badge ${sc.badge}`}><span className={`status-dot ${sc.dot}`} />{sc.label}</span>
+                      {stageBadge && job.productionStage > 0 && (
+                        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{stageBadge.label}</span>
+                      )}
+                    </div>
+                  </td>
                   <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--text-primary)' }}>
                     {job.totalCost > 0 ? `K ${job.totalCost.toLocaleString()}` : '—'}
                   </td>
