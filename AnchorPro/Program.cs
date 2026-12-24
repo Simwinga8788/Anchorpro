@@ -109,6 +109,7 @@ builder.Services.AddScoped<AnchorPro.Services.Interfaces.ITimeZoneResolver, Anch
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IEquipmentService, AnchorPro.Services.EquipmentService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IEquipmentAssetService, AnchorPro.Services.EquipmentAssetService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IWorkshopExecutionService, AnchorPro.Services.WorkshopExecutionService>();
+builder.Services.AddScoped<AnchorPro.Services.Interfaces.IProductionPlanningService, AnchorPro.Services.ProductionPlanningService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IJobCardService, AnchorPro.Services.JobCardService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IJobTaskService, AnchorPro.Services.JobTaskService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IReferenceDataService, AnchorPro.Services.ReferenceDataService>();

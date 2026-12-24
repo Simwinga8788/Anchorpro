@@ -906,5 +906,23 @@ export const commercialApi = {
   },
 };
 
+// ─── Production Planning & Capacity API (Phase 4) ── /api/planning ─────────────
+export const planningApi = {
+  getOverview:    (from?: string, to?: string) => {
+    const p = new URLSearchParams();
+    if (from) p.append('from', from);
+    if (to) p.append('to', to);
+    const qs = p.toString();
+    return apiFetch<any>(`/api/planning/overview${qs ? `?${qs}` : ''}`);
+  },
+  rescheduleJob:  (jobCardId: number, data: any) => apiPost<any>(`/api/planning/jobs/${jobCardId}/reschedule`, data),
+  getRevisions:   (jobCardId: number)            => apiFetch<any[]>(`/api/planning/jobs/${jobCardId}/revisions`),
+  getSkills:      ()                             => apiFetch<any[]>('/api/planning/skills'),
+  upsertSkill:    (data: any)                    => apiPost<any>('/api/planning/skills', data),
+  deleteSkill:    (skillId: number)              => apiDelete(`/api/planning/skills/${skillId}`),
+  upsertShift:    (data: any)                    => apiPut<any>('/api/planning/shifts', data),
+};
+
+
 
 

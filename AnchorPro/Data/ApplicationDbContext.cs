@@ -83,6 +83,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Entities.InvoiceLineItem> InvoiceLineItems { get; set; }
     public DbSet<Entities.CreditNote> CreditNotes { get; set; }
 
+    // Phase 4: Workshop Production Planning & Capacity Control
+    public DbSet<Entities.ScheduleRevision> ScheduleRevisions { get; set; }
+    public DbSet<Entities.TechnicianSkill> TechnicianSkills { get; set; }
+    public DbSet<Entities.WorkShiftSchedule> WorkShiftSchedules { get; set; }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder); // Must call base for Identity
@@ -522,6 +527,47 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             entity.HasIndex(c => new { c.TenantId, c.CreditNoteNumber })
                 .IsUnique()
                 .HasDatabaseName("UX_CreditNotes_Tenant_Number");
+        });
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // PHASE 4: WORKSHOP PRODUCTION PLANNING & CAPACITY CONTROL
+        // ═══════════════════════════════════════════════════════════════════════
+
+        builder.Entity<ScheduleRevision>(entity =>
+        {
+            entity.HasOne(r => r.JobCard)
+                .WithMany()
+                .HasForeignKey(r => r.JobCardId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(r => new { r.TenantId, r.JobCardId, r.RevisedAt })
+                .HasDatabaseName("IX_ScheduleRevisions_Tenant_Job_Date");
+        });
+
+        builder.Entity<TechnicianSkill>(entity =>
+        {
+            entity.HasOne(s => s.Technician)
+                .WithMany()
+                .HasForeignKey(s => s.TechnicianId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(s => new { s.TenantId, s.TechnicianId, s.SkillName })
+                .IsUnique()
+                .HasDatabaseName("UX_TechnicianSkills_Tenant_Tech_Skill");
+        });
+
+        builder.Entity<WorkShiftSchedule>(entity =>
+        {
+            entity.Property(w => w.DailyCapacityHours).HasPrecision(5, 2);
+
+            entity.HasOne(w => w.Technician)
+                .WithMany()
+                .HasForeignKey(w => w.TechnicianId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(w => new { w.TenantId, w.TechnicianId })
+                .IsUnique()
+                .HasDatabaseName("UX_WorkShiftSchedules_Tenant_Tech");
         });
     }
 
