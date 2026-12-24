@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { financialApi, tenantsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useDictionary } from '@/lib/DictionaryContext';
 
 export default function PrintManualInvoicePage() {
   const params = useParams();
@@ -13,6 +14,7 @@ export default function PrintManualInvoicePage() {
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
+  const { formatMoney, defaultTaxRate, paymentTermsLabel, bankTransferInstructions } = useDictionary();
 
   useEffect(() => {
     const loadData = async () => {
@@ -122,27 +124,38 @@ export default function PrintManualInvoicePage() {
         </div>
 
         {/* Totals */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '40px' }}>
-          <div style={{ width: '280px', fontSize: '13px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-              <span style={{ color: '#4b5563' }}>Subtotal</span>
-              <span style={{ fontWeight: 600 }}>K {invoice.subtotal ? invoice.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 }) : (invoice.amount ? (invoice.amount / 1.16).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00')}</span>
+        {(() => {
+          const effTaxRate = invoice.taxRate ?? defaultTaxRate ?? 16;
+          const totalVal = invoice.total ?? invoice.amount ?? 0;
+          const subtotalVal = invoice.subtotal ?? (effTaxRate > 0 ? totalVal / (1 + effTaxRate / 100) : totalVal);
+          const taxVal = invoice.taxAmount ?? (totalVal - subtotalVal);
+          return (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '40px' }}>
+              <div style={{ width: '280px', fontSize: '13px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
+                  <span style={{ color: '#4b5563' }}>Subtotal</span>
+                  <span style={{ fontWeight: 600 }}>{formatMoney(subtotalVal)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
+                  <span style={{ color: '#4b5563' }}>VAT ({effTaxRate}%)</span>
+                  <span style={{ color: '#4b5563' }}>{formatMoney(taxVal)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '2px solid #e5e7eb', fontSize: '15px', fontWeight: 700, marginTop: '8px' }}>
+                  <span>Total Amount Due</span>
+                  <span style={{ color: '#2563eb' }}>{formatMoney(totalVal)}</span>
+                </div>
+              </div>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-              <span style={{ color: '#4b5563' }}>VAT (16%)</span>
-              <span style={{ color: '#4b5563' }}>K {invoice.taxAmount ? invoice.taxAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }) : (invoice.amount ? (invoice.amount - (invoice.amount / 1.16)).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00')}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '2px solid #e5e7eb', fontSize: '15px', fontWeight: 700, marginTop: '8px' }}>
-              <span>Total Amount Due</span>
-              <span style={{ color: '#2563eb' }}>K {invoice.amount ? invoice.amount.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00'}</span>
-            </div>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Footer / Payment Terms */}
         <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '20px', fontSize: '11px', color: '#6b7280', textAlign: 'center' }}>
           <p style={{ margin: '0 0 5px 0', fontWeight: 600 }}>Thank you for your business!</p>
-          <p style={{ margin: 0 }}>Payment terms: Net 30. Bank transfer instructions: Zanaco Bank · Acc: 1029384756 · Branch: Lusaka Corporate.</p>
+          <p style={{ margin: 0 }}>
+            Payment terms: {paymentTermsLabel || 'Net 30'}.
+            {bankTransferInstructions ? ` Bank transfer instructions: ${bankTransferInstructions}` : ''}
+          </p>
         </div>
       </div>
 

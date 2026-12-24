@@ -165,13 +165,21 @@ namespace AnchorPro.Services
         {
             var end = filter.To ?? DateTime.UtcNow;
             var start = filter.From ?? end.AddDays(-90);
+            string currency;
+            using (var ccyCtx = _factory.CreateDbContext())
+            {
+                var ccySetting = await ccyCtx.SystemSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "Org.Currency");
+                currency = !string.IsNullOrWhiteSpace(ccySetting?.Value)
+                    ? ccySetting.Value.Trim().ToUpperInvariant()
+                    : TenantSettingsDefaults.GetDefault("Org.Currency", "ZMW");
+            }
 
             return (suite ?? "production").ToLowerInvariant() switch
             {
-                "equipment"  => await BuildEquipmentSuiteAsync(start, end, filter),
+                "equipment"  => await BuildEquipmentSuiteAsync(start, end, filter, currency),
                 "workforce"  => await BuildWorkforceSuiteAsync(start, end, filter),
-                "commercial" => await BuildCommercialSuiteAsync(start, end, filter),
-                "financial"  => await BuildFinancialSuiteAsync(start, end, filter),
+                "commercial" => await BuildCommercialSuiteAsync(start, end, filter, currency),
+                "financial"  => await BuildFinancialSuiteAsync(start, end, filter, currency),
                 _            => await BuildProductionSuiteAsync(start, end, filter),
             };
         }
@@ -256,7 +264,7 @@ namespace AnchorPro.Services
             return dto;
         }
 
-        private async Task<BiSuiteReportDto> BuildEquipmentSuiteAsync(DateTime start, DateTime end, BiReportFilter f)
+        private async Task<BiSuiteReportDto> BuildEquipmentSuiteAsync(DateTime start, DateTime end, BiReportFilter f, string ccy)
         {
             using var context = _factory.CreateDbContext();
             double periodHours = Math.Max(24.0, (end - start).TotalHours);
@@ -332,7 +340,7 @@ namespace AnchorPro.Services
                     {
                         Label = eq.Name,
                         Value = spend > 0 ? spend : eqJobs.Count,
-                        DisplayValue = spend > 0 ? $"K {spend:N0}" : $"{eqJobs.Count} jobs"
+                        DisplayValue = spend > 0 ? $"{ccy} {spend:N0}" : $"{eqJobs.Count} jobs"
                     });
                 }
             }
@@ -346,7 +354,7 @@ namespace AnchorPro.Services
                 new BiKpiDto { Label = "Fleet Assets Analyzed", Value = assets.Count.ToString(), Subtext = $"{assets.Count(a => a.Status == EquipmentStatus.Operational)} operational", Tone = "blue" },
                 new BiKpiDto { Label = "Breakdown Events", Value = totalBreakdowns.ToString(), Subtext = $"{totalDtHrs:N1}h recorded downtime", Tone = totalBreakdowns > 0 ? "amber" : "green" },
                 new BiKpiDto { Label = "Component Events", Value = totalCompEvents.ToString(), Subtext = "Replacements & inspections", Tone = "blue" },
-                new BiKpiDto { Label = "Maintenance Expenditure", Value = $"K {totalSpend:N2}", Subtext = "Derived from actual job costs", Tone = "rose" }
+                new BiKpiDto { Label = "Maintenance Expenditure", Value = $"{ccy} {totalSpend:N2}", Subtext = "Derived from actual job costs", Tone = "rose" }
             };
 
             return dto;
@@ -434,7 +442,7 @@ namespace AnchorPro.Services
             return dto;
         }
 
-        private async Task<BiSuiteReportDto> BuildCommercialSuiteAsync(DateTime start, DateTime end, BiReportFilter f)
+        private async Task<BiSuiteReportDto> BuildCommercialSuiteAsync(DateTime start, DateTime end, BiReportFilter f, string ccy)
         {
             using var context = _factory.CreateDbContext();
             var qQuery = context.Quotations
@@ -464,8 +472,8 @@ namespace AnchorPro.Services
                 {
                     new BiKpiDto { Label = "Quotations Issued", Value = totalQ.ToString(), Subtext = $"{pending} open · {rejected} rejected", Tone = "blue" },
                     new BiKpiDto { Label = "Conversion Rate", Value = $"{conversion}%", Subtext = $"{accepted} of {totalQ} accepted", Tone = conversion >= 50 ? "green" : "amber" },
-                    new BiKpiDto { Label = "Total Quoted Value", Value = $"K {totalQuotedVal:N2}", Subtext = "Incl. VAT", Tone = "blue" },
-                    new BiKpiDto { Label = "Accepted Value", Value = $"K {acceptedVal:N2}", Subtext = "Authorized for production", Tone = "green" }
+                    new BiKpiDto { Label = "Total Quoted Value", Value = $"{ccy} {totalQuotedVal:N2}", Subtext = "Incl. VAT", Tone = "blue" },
+                    new BiKpiDto { Label = "Accepted Value", Value = $"{ccy} {acceptedVal:N2}", Subtext = "Authorized for production", Tone = "green" }
                 },
                 Columns = new() { "Quote #", "Ver", "Job #", "Customer", "Quote Date", "Status", "Subtotal", "Discount", "Total" }
             };
@@ -498,7 +506,7 @@ namespace AnchorPro.Services
                 {
                     Label = c.Name,
                     Value = c.Val,
-                    DisplayValue = $"K {c.Val:N0}",
+                    DisplayValue = $"{ccy} {c.Val:N0}",
                     Percent = Math.Round(c.Val / maxC * 100m, 1)
                 });
             }
@@ -506,7 +514,7 @@ namespace AnchorPro.Services
             return dto;
         }
 
-        private async Task<BiSuiteReportDto> BuildFinancialSuiteAsync(DateTime start, DateTime end, BiReportFilter f)
+        private async Task<BiSuiteReportDto> BuildFinancialSuiteAsync(DateTime start, DateTime end, BiReportFilter f, string ccy)
         {
             using var context = _factory.CreateDbContext();
             var invQuery = context.Invoices.Include(i => i.Customer).Include(i => i.JobCard).AsNoTracking()
@@ -536,10 +544,10 @@ namespace AnchorPro.Services
                 ToDate = end,
                 Kpis = new()
                 {
-                    new BiKpiDto { Label = "Net Accrual Revenue", Value = $"K {netRev:N2}", Subtext = $"Gross K {grossRev:N2} · Credits -K {totalCredits:N2}", Tone = "blue" },
-                    new BiKpiDto { Label = "Cash Collected", Value = $"K {collected:N2}", Subtext = netRev > 0 ? $"{Math.Round(collected / netRev * 100m, 1)}% collection rate" : "—", Tone = "green" },
-                    new BiKpiDto { Label = "Open Receivables", Value = $"K {outstanding:N2}", Subtext = $"{invoices.Count(i => i.Balance > 0)} unpaid/partial invoices", Tone = outstanding > 0 ? "amber" : "green" },
-                    new BiKpiDto { Label = "Recorded Expenses", Value = $"K {totalExp:N2}", Subtext = $"{expenses.Count} ad-hoc entries", Tone = "rose" }
+                    new BiKpiDto { Label = "Net Accrual Revenue", Value = $"{ccy} {netRev:N2}", Subtext = $"Gross {ccy} {grossRev:N2} · Credits -{ccy} {totalCredits:N2}", Tone = "blue" },
+                    new BiKpiDto { Label = "Cash Collected", Value = $"{ccy} {collected:N2}", Subtext = netRev > 0 ? $"{Math.Round(collected / netRev * 100m, 1)}% collection rate" : "—", Tone = "green" },
+                    new BiKpiDto { Label = "Open Receivables", Value = $"{ccy} {outstanding:N2}", Subtext = $"{invoices.Count(i => i.Balance > 0)} unpaid/partial invoices", Tone = outstanding > 0 ? "amber" : "green" },
+                    new BiKpiDto { Label = "Recorded Expenses", Value = $"{ccy} {totalExp:N2}", Subtext = $"{expenses.Count} ad-hoc entries", Tone = "rose" }
                 },
                 Columns = new() { "Invoice #", "Type", "Customer", "Job #", "Issued", "Status", "Total", "Credits", "Paid", "Balance" }
             };
@@ -576,7 +584,7 @@ namespace AnchorPro.Services
                 {
                     Label = lbl,
                     Value = val,
-                    DisplayValue = $"K {val:N2}",
+                    DisplayValue = $"{ccy} {val:N2}",
                     Percent = Math.Round(val / maxB * 100m, 1)
                 });
             }

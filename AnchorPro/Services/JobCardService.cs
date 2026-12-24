@@ -97,24 +97,31 @@ namespace AnchorPro.Services
 
             if (string.IsNullOrWhiteSpace(jobCard.JobNumber) || jobCard.JobNumber.StartsWith("JOB-"))
             {
+                var effSettings = await _settingsService.GetEffectiveTenantSettingsAsync(jobCard.TenantId);
+                var prefix = (effSettings.GetValueOrDefault("Org.JobNumberPrefix", "") ?? "").Trim();
+                int startSeq = Math.Max(1, TenantSettingsDefaults.GetInt(effSettings, "Org.JobNumberStartingSequence"));
+
                 // Find all job cards for this tenant
                 var tenantJobNumbers = await context.JobCards
                     .Where(j => j.TenantId == jobCard.TenantId)
                     .Select(j => j.JobNumber)
                     .ToListAsync();
 
-                int maxNum = 1000;
+                int maxNum = startSeq;
                 foreach (var numStr in tenantJobNumbers)
                 {
-                    if (int.TryParse(numStr, out int parsed))
+                    if (string.IsNullOrWhiteSpace(numStr)) continue;
+                    var stripped = !string.IsNullOrEmpty(prefix) && numStr.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                        ? numStr.Substring(prefix.Length)
+                        : numStr;
+                    if (int.TryParse(stripped, out int parsed) && parsed > maxNum)
                     {
-                        if (parsed > maxNum)
-                        {
-                            maxNum = parsed;
-                        }
+                        maxNum = parsed;
                     }
                 }
-                jobCard.JobNumber = (maxNum + 1).ToString();
+                jobCard.JobNumber = string.IsNullOrEmpty(prefix)
+                    ? (maxNum + 1).ToString()
+                    : $"{prefix}{maxNum + 1}";
             }
             else
             {
@@ -304,10 +311,13 @@ namespace AnchorPro.Services
                         job.ProfitMarginPercent = Math.Round((job.Profit / job.InvoiceAmount) * 100, 2);
                     }
 
-                    // Notify Supervisor (Check Settings)
+                    // Notify Supervisor (Check canonical Notify.JobCompleted + legacy Notify.JobCompletion fallback)
                     bool notifyCompletion = true;
-                    var setting = await _settingsService.GetSettingAsync("Notify.JobCompletion");
-                    if (setting?.ToLower() == "false") notifyCompletion = false;
+                    var completedSetting = await _settingsService.GetSettingAsync("Notify.JobCompleted");
+                    if (string.IsNullOrEmpty(completedSetting))
+                        completedSetting = await _settingsService.GetSettingAsync("Notify.JobCompletion");
+                    if (string.Equals(completedSetting, "false", StringComparison.OrdinalIgnoreCase))
+                        notifyCompletion = false;
 
                     if (notifyCompletion)
                     {
@@ -413,10 +423,13 @@ namespace AnchorPro.Services
 
                 job.Status = JobStatus.Scheduled;
 
-                // Notify Technician (Check Settings)
+                // Notify Technician (Check canonical Notify.TechnicianAssigned + legacy Notify.JobAssignment fallback)
                 bool notifyAssignment = true;
-                var setting = await _settingsService.GetSettingAsync("Notify.JobAssignment");
-                if (setting?.ToLower() == "false") notifyAssignment = false;
+                var assignSetting = await _settingsService.GetSettingAsync("Notify.TechnicianAssigned");
+                if (string.IsNullOrEmpty(assignSetting))
+                    assignSetting = await _settingsService.GetSettingAsync("Notify.JobAssignment");
+                if (string.Equals(assignSetting, "false", StringComparison.OrdinalIgnoreCase))
+                    notifyAssignment = false;
 
                 if (notifyAssignment)
                 {

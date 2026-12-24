@@ -1,21 +1,72 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Clock, AlertTriangle, CheckCircle2, Search, MoreHorizontal, Pause, Plus, X, Zap } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
+import {
+  Clock, AlertTriangle, CheckCircle2, Search, PauseCircle, X, Info, ExternalLink, RefreshCw
+} from 'lucide-react';
 import { dashboardApi } from '@/lib/api';
 import ResponsiveTable from '@/components/ResponsiveTable';
 
-export default function DowntimePage() {
+const RESPONSIBILITY_AREAS: Record<number, string> = {
+  0: 'Workshop Operations',
+  1: 'Parts & Procurement',
+  2: 'Customer Approval',
+  3: 'External Subcontractor',
+  4: 'Workforce Availability',
+  5: 'Safety & Compliance',
+  6: 'Equipment Failure',
+};
+
+function classifyDowntime(item: any): { label: string; cls: string } {
+  // Derived strictly from recorded JobType.Category (1=PreventiveMaintenance, 4=Inspection, 7=Commissioning -> Planned; 2=BreakdownRepair, 3=CorrectiveMaintenance -> Breakdown/Unplanned)
+  const cat = item.jobTask?.jobCard?.jobType?.category;
+  if (cat === 1 || cat === 4 || cat === 7) return { label: 'Planned Maintenance', cls: 'badge-blue' };
+  if (cat === 2 || cat === 3) return { label: 'Unplanned Breakdown', cls: 'badge-rose' };
+  if (item.responsibilityArea === 6) return { label: 'Unplanned Breakdown', cls: 'badge-rose' };
+  return { label: 'Operational Delay', cls: 'badge-amber' };
+}
+
+function fmtDuration(minutes: number | null | undefined, startTime?: string, isActive?: boolean): string {
+  let mins = minutes ?? 0;
+  if (isActive && startTime) {
+    const diff = Math.max(0, Math.round((Date.now() - new Date(startTime).getTime()) / 60000));
+    mins = diff;
+  }
+  if (mins <= 0) return '< 1m';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
+function fmtDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+export default function EquipmentDowntimePage() {
   const [downtime, setDowntime] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'restored'>('all');
   const [showModal, setShowModal] = useState(false);
   const [categories, setCategories] = useState<any[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
-  const [form, setForm] = useState({ jobCardId: '', jobTaskId: '', downtimeCategoryId: '', notes: '', startTime: '' });
+  const [form, setForm] = useState({
+    jobCardId: '',
+    jobTaskId: '',
+    downtimeCategoryId: '',
+    responsibilityArea: '6',
+    notes: '',
+    startTime: '',
+  });
 
   const load = useCallback(() => {
     setLoading(true);
@@ -24,224 +75,427 @@ export default function DowntimePage() {
       dashboardApi.getDowntimeCategories(),
       dashboardApi.getJobCards(),
     ]).then(([dt, cats, jbs]) => {
-      setDowntime(dt.status === 'fulfilled' ? (dt.value || []) : []);
-      setCategories(cats.status === 'fulfilled' ? (cats.value || []) : []);
-      setJobs(jbs.status === 'fulfilled' ? (jbs.value || []) : []);
+      setDowntime(dt.status === 'fulfilled' && Array.isArray(dt.value) ? dt.value : []);
+      setCategories(cats.status === 'fulfilled' && Array.isArray(cats.value) ? cats.value : []);
+      setJobs(jbs.status === 'fulfilled' && Array.isArray(jbs.value) ? jbs.value : []);
     }).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
-  // Load tasks when job is selected
   useEffect(() => {
     if (!form.jobCardId) { setTasks([]); return; }
     dashboardApi.getJobTasks(Number(form.jobCardId))
-      .then((t: any[]) => setTasks(t || []))
+      .then((t: any[]) => setTasks(Array.isArray(t) ? t : []))
       .catch(() => setTasks([]));
   }, [form.jobCardId]);
 
-  const filtered = downtime.filter(d =>
-    d.equipment?.name?.toLowerCase().includes(search.toLowerCase()) ||
-    d.notes?.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return downtime.filter(d => {
+      const isActive = !d.endTime;
+      if (statusFilter === 'active' && !isActive) return false;
+      if (statusFilter === 'restored' && isActive) return false;
+      if (!q) return true;
+      const eq = d.equipment || d.jobTask?.jobCard?.equipment;
+      const area = RESPONSIBILITY_AREAS[d.responsibilityArea] || '';
+      return (
+        (eq?.name || '').toLowerCase().includes(q) ||
+        (eq?.fleetNumber || '').toLowerCase().includes(q) ||
+        (d.downtimeCategory?.name || '').toLowerCase().includes(q) ||
+        (d.jobTask?.jobCard?.jobNumber || '').toLowerCase().includes(q) ||
+        area.toLowerCase().includes(q) ||
+        (d.notes || '').toLowerCase().includes(q)
+      );
+    });
+  }, [downtime, search, statusFilter]);
 
   const activeDowntime = downtime.filter(d => !d.endTime);
-  const totalDuration = downtime.reduce((acc, cur) => acc + (cur.durationMinutes || 0), 0);
+  const totalRecordedMinutes = downtime.reduce((acc, cur) => acc + (cur.durationMinutes || 0), 0);
+  const restoredToday = downtime.filter(d => d.endTime && new Date(d.endTime).toDateString() === new Date().toDateString()).length;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.downtimeCategoryId) return;
 
-    // jobTaskId is required by the backend — resolve it
     let jobTaskId = form.jobTaskId ? Number(form.jobTaskId) : null;
     if (!jobTaskId && form.jobCardId) {
-      // Auto-pick first task for the selected job card
       const jobTasks = tasks.length > 0 ? tasks : await dashboardApi.getJobTasks(Number(form.jobCardId)).catch(() => []);
       const first = (jobTasks as any[])[0];
       jobTaskId = first?.id ?? null;
     }
     if (!jobTaskId) {
-      setErr('A job task is required. Select a job card that has tasks, then pick a task.');
+      setErr('Select an active Job Card with at least one task so the downtime event links to the equipment work order.');
       return;
     }
 
-    setSaving(true); setErr('');
+    const selectedJob = jobs.find(j => String(j.id) === String(form.jobCardId));
+
+    setSaving(true);
+    setErr('');
     try {
       await dashboardApi.reportDowntime({
         jobTaskId,
+        equipmentId: selectedJob?.equipmentId ?? selectedJob?.equipment?.id ?? null,
         downtimeCategoryId: Number(form.downtimeCategoryId),
+        responsibilityArea: Number(form.responsibilityArea),
         notes: form.notes || null,
         startTime: form.startTime ? new Date(form.startTime).toISOString() : new Date().toISOString(),
         durationMinutes: 0,
       });
       setShowModal(false);
-      setForm({ jobCardId: '', jobTaskId: '', downtimeCategoryId: '', notes: '', startTime: '' });
+      setForm({ jobCardId: '', jobTaskId: '', downtimeCategoryId: '', responsibilityArea: '6', notes: '', startTime: '' });
       load();
     } catch (ex: any) {
-      setErr(ex?.message || 'Failed to report down time');
-    } finally { setSaving(false); }
+      setErr(ex?.message || 'Failed to record equipment downtime');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  async function handleResolve(item: any) {
+  async function handleRestore(item: any) {
     try {
       const now = new Date();
       const start = new Date(item.startTime);
-      const dur = Math.round((now.getTime() - start.getTime()) / 60000);
-      await dashboardApi.updateDowntime(item.id, { ...item, endTime: now.toISOString(), durationMinutes: dur });
+      const dur = Math.max(1, Math.round((now.getTime() - start.getTime()) / 60000));
+      await dashboardApi.updateDowntime(item.id, {
+        id: item.id,
+        jobTaskId: item.jobTaskId,
+        equipmentId: item.equipmentId,
+        downtimeCategoryId: item.downtimeCategoryId,
+        responsibilityArea: item.responsibilityArea ?? 0,
+        startTime: item.startTime,
+        endTime: now.toISOString(),
+        durationMinutes: dur,
+        notes: item.notes,
+      });
       load();
-    } catch (ex: any) { alert('Error resolving: ' + ex.message); }
+    } catch (ex: any) {
+      alert('Failed to mark equipment restored: ' + (ex?.message || 'Unknown error'));
+    }
   }
 
-  const fieldStyle: React.CSSProperties = {
-    width: '100%', fontSize: 13, padding: '8px 12px',
-    background: 'var(--bg-app)', border: '1px solid var(--border-default)',
-    borderRadius: 6, color: 'var(--text-primary)', boxSizing: 'border-box',
-  };
-
   return (
-    <div>
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 className="page-title">Down Time & Reliability</h1>
-          <p className="page-subtitle">Historical log of equipment down time and lost production time.</p>
+          <h1 className="page-title" style={{ margin: 0 }}>Equipment Downtime</h1>
+          <p className="page-subtitle" style={{ marginTop: 4 }}>
+            Operational unavailability log tracking out-of-service equipment, fault categories, responsible areas, and restoration times
+          </p>
         </div>
-        <button className="btn btn-danger" onClick={() => setShowModal(true)} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <AlertTriangle size={14} /> Report Down Time
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={load} disabled={loading}>
+            <RefreshCw size={13} /> Refresh
+          </button>
+          <button type="button" className="btn btn-danger-solid btn-sm" onClick={() => setShowModal(true)}>
+            <AlertTriangle size={14} /> Log Equipment Downtime
+          </button>
+        </div>
       </div>
 
-      {/* Summary Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, marginBottom: 20 }}>
-        {[
-          { label: 'Active Down Time', value: activeDowntime.length, color: 'var(--accent-rose)',    icon: <Pause size={16}/> },
-          { label: 'Total Down Time',    value: `${Math.round(totalDuration / 60)}h`, color: 'var(--accent-amber)', icon: <Clock size={16}/> },
-          { label: 'Resolved Today',    value: downtime.filter(d => d.endTime && new Date(d.endTime).toDateString() === new Date().toDateString()).length, color: 'var(--accent-emerald)', icon: <CheckCircle2 size={16}/> },
-        ].map(s => (
-          <div key={s.label} className="card-elevated" style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ width: 38, height: 38, borderRadius: 10, background: s.color + '20', display: 'flex', alignItems: 'center', justifyContent: 'center', color: s.color, flexShrink: 0 }}>{s.icon}</div>
+      {/* Scope Clarification Callout */}
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+        padding: '10px 14px', borderRadius: 10, background: '#FFFBEB', border: '1px solid #FDE68A',
+        color: '#92400E', fontSize: 12.5,
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Info size={15} style={{ color: '#D97706', flexShrink: 0 }} />
+          <span>
+            <strong>Equipment Unavailability Register:</strong> Tracks time when machines/assets are down or blocked from production. Distinct from technician workshop labour hours.
+          </span>
+        </div>
+        <Link href="/dashboard/time-tracking" style={{ fontSize: 12, fontWeight: 600, color: '#B45309', textDecoration: 'none', whiteSpace: 'nowrap' }}>
+          View Labour & Time →
+        </Link>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="stats-grid-4">
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
-              <div style={{ fontSize: 22, fontWeight: 800, color: s.color }}>{s.value}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{s.label}</div>
+              <div className="stat-label">Currently Down / Open</div>
+              <div className="stat-value" style={{ color: activeDowntime.length > 0 ? 'var(--accent-rose)' : 'var(--accent-emerald)' }}>
+                {loading ? '…' : activeDowntime.length}
+              </div>
+              <div className="stat-change">active equipment downtime events</div>
             </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="card-elevated" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', gap: 10 }}>
-          <div style={{ position: 'relative', flex: 1 }}>
-            <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input className="search-input" style={{ width: '100%', paddingLeft: 30 }} placeholder="Search by equipment or notes..." value={search} onChange={e => setSearch(e.target.value)} />
+            <PauseCircle size={18} style={{ color: activeDowntime.length > 0 ? 'var(--accent-rose)' : 'var(--accent-emerald)' }} />
           </div>
         </div>
 
-        <ResponsiveTable>
-<table className="data-table">
-          <thead>
-            <tr>
-              <th>Equipment / Task</th>
-              <th>Category</th>
-              <th>Started</th>
-              <th>Duration</th>
-              <th>Notes</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={6} style={{ textAlign: 'center', padding: '40px 0' }}>Loading down time records...</td></tr>
-            ) : filtered.length === 0 ? (
-              <tr><td colSpan={6} style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>No records found</td></tr>
-            ) : filtered.map(item => {
-              const isActive = !item.endTime;
-              return (
-                <tr key={item.id}>
-                  <td>
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{item.jobTask?.jobCard?.equipment?.name || item.equipment?.name || '—'}</div>
-                    {item.jobTask?.jobCard && <div style={{ fontSize: 11, color: 'var(--accent-blue)', fontWeight: 600 }}>{item.jobTask.jobCard.jobNumber}</div>}
-                    {item.jobTask && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{item.jobTask.description || item.jobTask.taskDescription || 'Task #' + item.jobTaskId}</div>}
-                  </td>
-                  <td><span className="badge badge-muted">{item.downtimeCategory?.name || item.category?.name || 'General'}</span></td>
-                  <td style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{new Date(item.startTime).toLocaleString()}</td>
-                  <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{isActive ? <span style={{ color: '#ef4444' }}>Ongoing</span> : `${item.durationMinutes} min`}</td>
-                  <td style={{ fontSize: 12, color: 'var(--text-tertiary)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.notes || '—'}</td>
-                  <td>
-                    {isActive ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span className="badge badge-rose"><span className="status-dot" style={{ background: '#ef4444' }} />Live</span>
-                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 11 }} onClick={() => handleResolve(item)}>Resolve</button>
-                      </div>
-                    ) : (
-                      <span className="badge badge-green">Resolved</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-</ResponsiveTable>
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="stat-label">Recorded Downtime</div>
+              <div className="stat-value" style={{ color: 'var(--accent-amber)' }}>
+                {loading ? '…' : fmtDuration(totalRecordedMinutes)}
+              </div>
+              <div className="stat-change">across {downtime.length} logged event{downtime.length !== 1 ? 's' : ''}</div>
+            </div>
+            <Clock size={18} style={{ color: 'var(--accent-amber)' }} />
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="stat-label">Restored Today</div>
+              <div className="stat-value" style={{ color: 'var(--accent-emerald)' }}>
+                {loading ? '…' : restoredToday}
+              </div>
+              <div className="stat-change">assets returned to service today</div>
+            </div>
+            <CheckCircle2 size={18} style={{ color: 'var(--accent-emerald)' }} />
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="stat-label">Unplanned Breakdowns</div>
+              <div className="stat-value">
+                {loading ? '…' : downtime.filter(d => classifyDowntime(d).label === 'Unplanned Breakdown').length}
+              </div>
+              <div className="stat-change">classified from linked work order</div>
+            </div>
+            <AlertTriangle size={18} style={{ color: 'var(--text-secondary)' }} />
+          </div>
+        </div>
       </div>
 
-      {/* Report Downtime Modal */}
+      {/* Downtime Register Table */}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{
+          padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+        }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {([
+              { id: 'all', label: `All Events (${downtime.length})` },
+              { id: 'active', label: `Currently Down (${activeDowntime.length})` },
+              { id: 'restored', label: `Restored (${downtime.length - activeDowntime.length})` },
+            ] as const).map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`btn btn-sm ${statusFilter === tab.id ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setStatusFilter(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ position: 'relative' }}>
+            <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input
+              className="search-input"
+              style={{ width: 250, paddingLeft: 30, height: 32, fontSize: 12.5 }}
+              placeholder="Search fleet #, asset, category, job #..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div style={{ overflowX: 'auto' }}>
+          <ResponsiveTable>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Equipment</th>
+                  <th>Classification</th>
+                  <th>Reason / Category</th>
+                  <th>Responsible Area</th>
+                  <th>Reported Time</th>
+                  <th>Restoration Time</th>
+                  <th>Duration</th>
+                  <th>Related Job Card</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={9} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>Loading equipment downtime records…</td></tr>
+                ) : filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
+                      No equipment downtime events recorded for this filter. Use <strong>Log Equipment Downtime</strong> to record an operational outage or delay.
+                    </td>
+                  </tr>
+                ) : filtered.map((item) => {
+                  const isActive = !item.endTime;
+                  const eq = item.equipment || item.jobTask?.jobCard?.equipment;
+                  const job = item.jobTask?.jobCard;
+                  const cls = classifyDowntime(item);
+                  const areaName = RESPONSIBILITY_AREAS[item.responsibilityArea] ?? 'Workshop Operations';
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        {eq ? (
+                          <Link href={`/dashboard/assets/${eq.id}`} style={{ fontWeight: 600, color: 'var(--text-primary)', textDecoration: 'none' }}>
+                            {eq.fleetNumber ? `${eq.fleetNumber} — ` : ''}{eq.name}
+                          </Link>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)' }}>Unlinked Equipment</span>
+                        )}
+                        {item.notes && (
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.notes}>
+                            {item.notes}
+                          </div>
+                        )}
+                      </td>
+                      <td><span className={`badge ${cls.cls}`}>{cls.label}</span></td>
+                      <td>
+                        <span className="badge badge-muted">{item.downtimeCategory?.name || 'General'}</span>
+                      </td>
+                      <td style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{areaName}</td>
+                      <td style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{fmtDateTime(item.startTime)}</td>
+                      <td style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                        {isActive ? <span style={{ color: 'var(--accent-rose)', fontWeight: 600 }}>Not yet restored</span> : fmtDateTime(item.endTime)}
+                      </td>
+                      <td style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: isActive ? 'var(--accent-rose)' : 'var(--text-primary)' }}>
+                        {fmtDuration(item.durationMinutes, item.startTime, isActive)}
+                      </td>
+                      <td>
+                        {job ? (
+                          <Link href={`/dashboard/jobs/${job.id}`} className="mono" style={{ fontWeight: 700, color: 'var(--accent-blue)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            #{job.jobNumber} <ExternalLink size={11} />
+                          </Link>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)' }}>—</span>
+                        )}
+                        {item.jobTask?.name && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{item.jobTask.name}</div>
+                        )}
+                      </td>
+                      <td>
+                        {isActive ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span className="badge badge-rose">Down</span>
+                            <button type="button" className="btn btn-secondary btn-sm" style={{ fontSize: 11, minHeight: 26, padding: '2px 8px' }} onClick={() => handleRestore(item)}>
+                              Mark Restored
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="badge badge-green">Restored</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </ResponsiveTable>
+        </div>
+      </div>
+
+      {/* Report Equipment Downtime Modal */}
       {showModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          onClick={() => setShowModal(false)}>
-          <div className="card-elevated" style={{ width: 460, padding: 28 }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <AlertTriangle size={15} style={{ color: '#ef4444' }} /> Report Down Time
-              </h2>
-              <button className="btn btn-ghost btn-sm" onClick={() => setShowModal(false)}><X size={16} /></button>
+        <div className="modal-overlay" onClick={() => setShowModal(false)}>
+          <div className="modal-content" style={{ maxWidth: 500, padding: 24 }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div>
+                <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <AlertTriangle size={16} style={{ color: 'var(--accent-rose)' }} /> Log Equipment Downtime
+                </h2>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  Record an operational outage or delay linked to an active Job Card
+                </p>
+              </div>
+              <button type="button" className="modal-close" onClick={() => setShowModal(false)}><X size={16} /></button>
             </div>
 
-            <form onSubmit={handleSubmit}>
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Job Card</label>
-                <select style={fieldStyle} value={form.jobCardId} onChange={e => setForm(f => ({ ...f, jobCardId: e.target.value, jobTaskId: '' }))}>
-                  <option value="">Select a job...</option>
-                  {jobs.filter(j => j.status === 0 || j.status === 1 || j.status === 2).map((j: any) => (
-                    <option key={j.id} value={j.id}>{j.jobNumber} — {j.equipment?.name || 'Unknown'}</option>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="form-field">
+                <label className="form-label">Related Job Card & Equipment *</label>
+                <select
+                  className="form-select"
+                  value={form.jobCardId}
+                  onChange={e => setForm(f => ({ ...f, jobCardId: e.target.value, jobTaskId: '' }))}
+                  required
+                >
+                  <option value="">Select open job card...</option>
+                  {jobs.filter(j => j.status === 0 || j.status === 1 || j.status === 2 || j.status === 5).map((j: any) => (
+                    <option key={j.id} value={j.id}>
+                      #{j.jobNumber} — {j.equipment?.fleetNumber ? `${j.equipment.fleetNumber} · ` : ''}{j.equipment?.name || 'Equipment'}
+                    </option>
                   ))}
                 </select>
               </div>
 
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>
-                  Job Task <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>{tasks.length > 0 ? '(leave blank to auto-select first task)' : ''}</span>
+              <div className="form-field">
+                <label className="form-label">
+                  Linked Job Task <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(auto-selects first task if blank)</span>
                 </label>
-                <select style={fieldStyle} value={form.jobTaskId} onChange={e => setForm(f => ({ ...f, jobTaskId: e.target.value }))}>
+                <select className="form-select" value={form.jobTaskId} onChange={e => setForm(f => ({ ...f, jobTaskId: e.target.value }))}>
                   <option value="">
-                    {form.jobCardId && tasks.length === 0 ? 'No tasks on this job' : 'Auto-select first task...'}
+                    {form.jobCardId && tasks.length === 0 ? 'No tasks on this job card' : 'Auto-select first task…'}
                   </option>
-                  {tasks.map((t: any) => <option key={t.id} value={t.id}>{t.description || 'Task #' + t.id}</option>)}
+                  {tasks.map((tk: any) => (
+                    <option key={tk.id} value={tk.id}>{tk.name || tk.description || `Task #${tk.id}`}</option>
+                  ))}
                 </select>
               </div>
 
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Down Time Category *</label>
-                <select style={fieldStyle} value={form.downtimeCategoryId} onChange={e => setForm(f => ({ ...f, downtimeCategoryId: e.target.value }))} required>
-                  <option value="">Select category...</option>
-                  {categories.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="form-field">
+                  <label className="form-label">Reason / Category *</label>
+                  <select
+                    className="form-select"
+                    value={form.downtimeCategoryId}
+                    onChange={e => setForm(f => ({ ...f, downtimeCategoryId: e.target.value }))}
+                    required
+                  >
+                    <option value="">Select category…</option>
+                    {categories.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label className="form-label">Responsible Area *</label>
+                  <select
+                    className="form-select"
+                    value={form.responsibilityArea}
+                    onChange={e => setForm(f => ({ ...f, responsibilityArea: e.target.value }))}
+                  >
+                    {Object.entries(RESPONSIBILITY_AREAS).map(([k, label]) => (
+                      <option key={k} value={k}>{label}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Start Time <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(leave blank for now)</span></label>
-                <input style={fieldStyle} type="datetime-local" value={form.startTime} onChange={e => setForm(f => ({ ...f, startTime: e.target.value }))} />
+              <div className="form-field">
+                <label className="form-label">Reported Start Time <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(defaults to now)</span></label>
+                <input
+                  className="form-input"
+                  type="datetime-local"
+                  value={form.startTime}
+                  onChange={e => setForm(f => ({ ...f, startTime: e.target.value }))}
+                />
               </div>
 
-              <div style={{ marginBottom: 20 }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Notes</label>
-                <textarea style={{ ...fieldStyle, resize: 'none' }} rows={3} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} placeholder="Describe the down time..." />
+              <div className="form-field">
+                <label className="form-label">Event Details / Notes</label>
+                <textarea
+                  className="form-textarea"
+                  rows={3}
+                  value={form.notes}
+                  onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                  placeholder="Describe the fault, parts delay, or reason equipment is out of service…"
+                />
               </div>
 
-              {err && <div style={{ color: '#ef4444', fontSize: 12, marginBottom: 12 }}>{err}</div>}
+              {err && <div style={{ color: 'var(--accent-rose)', fontSize: 12.5 }}>{err}</div>}
 
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-ghost" onClick={() => { setShowModal(false); setErr(''); }}>Cancel</button>
-                <button type="submit" className="btn btn-danger" disabled={saving || !form.downtimeCategoryId}>
-                  {saving ? 'Reporting...' : 'Report Down Time'}
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => { setShowModal(false); setErr(''); }}>Cancel</button>
+                <button type="submit" className="btn btn-danger-solid" disabled={saving || !form.downtimeCategoryId}>
+                  {saving ? 'Logging…' : 'Log Equipment Downtime'}
                 </button>
               </div>
             </form>

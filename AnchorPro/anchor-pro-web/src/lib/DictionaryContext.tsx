@@ -1,83 +1,145 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { settingsApi } from './api';
 import { useAuth } from './AuthContext';
 
-interface DictionaryContextType {
+export interface OrgSettingsSnapshot {
+  workspaceName: string;
+  tenantLogoUrl: string;
+  address: string;
+  contactEmail: string;
+  contactPhone: string;
+  currency: string;
+  defaultTaxRate: number;
+  defaultPaymentTermsDays: number;
+  paymentTermsLabel: string;
+  bankTransferInstructions: string;
+  defaultQuoteValidityDays: number;
+  defaultLaborBillingRate: number;
+  defaultPartsMarkupPercent: number;
+  defaultLaborMarkupPercent: number;
+  defaultEquipmentBurdenRate: number;
+  autoInvoiceOnQuoteAccept: boolean;
+  timezone: string;
+  dateFormat: string;
+}
+
+const INITIAL_ORG_SETTINGS: OrgSettingsSnapshot = {
+  workspaceName: 'Anchor Pro',
+  tenantLogoUrl: '',
+  address: '',
+  contactEmail: '',
+  contactPhone: '',
+  currency: 'ZMW',
+  defaultTaxRate: 16,
+  defaultPaymentTermsDays: 30,
+  paymentTermsLabel: 'Net 30',
+  bankTransferInstructions: '',
+  defaultQuoteValidityDays: 30,
+  defaultLaborBillingRate: 400,
+  defaultPartsMarkupPercent: 20,
+  defaultLaborMarkupPercent: 10,
+  defaultEquipmentBurdenRate: 150,
+  autoInvoiceOnQuoteAccept: false,
+  timezone: 'Africa/Lusaka',
+  dateFormat: 'DD/MM/YYYY',
+};
+
+interface DictionaryContextType extends OrgSettingsSnapshot {
   dict: Record<string, string>;
   t: (key: string, fallback?: string) => string;
   refreshDictionary: () => Promise<void>;
-  workspaceName: string;
-  currency: string;
-  formatMoney: (amount: number | undefined | null) => string;
+  formatMoney: (amount: number | undefined | null, decimals?: number) => string;
+  settingsLoaded: boolean;
 }
 
 const DictionaryContext = createContext<DictionaryContextType>({
+  ...INITIAL_ORG_SETTINGS,
   dict: {},
   t: (key, fallback) => fallback || key,
   refreshDictionary: async () => {},
-  workspaceName: 'Anchor Pro',
-  currency: 'ZMW',
-  formatMoney: (amount) => `ZMW ${(amount ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+  formatMoney: (amount, decimals = 2) =>
+    `${INITIAL_ORG_SETTINGS.currency} ${(amount ?? 0).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`,
+  settingsLoaded: false,
 });
 
 export const DictionaryProvider = ({ children }: { children: React.ReactNode }) => {
   const { user } = useAuth();
   const [dict, setDict] = useState<Record<string, string>>({});
-  const [workspaceName, setWorkspaceName] = useState<string>('Anchor Pro');
-  const [currency, setCurrency] = useState<string>('ZMW');
+  const [orgSettings, setOrgSettings] = useState<OrgSettingsSnapshot>(INITIAL_ORG_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
 
-  const refreshDictionary = async () => {
+  const refreshDictionary = useCallback(async () => {
     if (!user) {
       setDict({});
-      setWorkspaceName('Anchor Pro');
-      setCurrency('ZMW');
+      setOrgSettings(INITIAL_ORG_SETTINGS);
+      setSettingsLoaded(false);
       return;
     }
 
     try {
-      const allSettings = await settingsApi.getAll();
-      const newDict: Record<string, string> = {};
-      let name = 'Anchor Pro';
-      let curr = 'ZMW';
+      const [allSettings, profile] = await Promise.all([
+        settingsApi.getAll().catch(() => []),
+        settingsApi.getOrgProfile().catch(() => null),
+      ]);
 
-      allSettings.forEach((setting: any) => {
-        if (setting.key.startsWith('Dict.')) {
-          const termKey = setting.key.replace('Dict.', '');
-          newDict[termKey] = setting.value;
-        } else if (setting.key === 'Org.Name' && setting.value) {
-          name = setting.value;
-        } else if (setting.key === 'Org.Currency' && setting.value) {
-          curr = setting.value;
-        }
-      });
+      const newDict: Record<string, string> = {};
+      if (Array.isArray(allSettings)) {
+        allSettings.forEach((setting: any) => {
+          if (setting.key?.startsWith('Dict.')) {
+            newDict[setting.key.replace('Dict.', '')] = setting.value;
+          }
+        });
+      }
 
       setDict(newDict);
-      setWorkspaceName(name);
-      setCurrency(curr);
+      if (profile) {
+        setOrgSettings({
+          workspaceName: profile.name || 'Anchor Pro',
+          tenantLogoUrl: profile.logoUrl || '',
+          address: profile.address || '',
+          contactEmail: profile.contactEmail || '',
+          contactPhone: profile.contactPhone || '',
+          currency: profile.currency || 'ZMW',
+          defaultTaxRate: typeof profile.defaultTaxRate === 'number' ? profile.defaultTaxRate : 16,
+          defaultPaymentTermsDays: typeof profile.defaultPaymentTermsDays === 'number' ? profile.defaultPaymentTermsDays : 30,
+          paymentTermsLabel: profile.paymentTermsLabel || `Net ${profile.defaultPaymentTermsDays || 30}`,
+          bankTransferInstructions: profile.bankTransferInstructions || '',
+          defaultQuoteValidityDays: typeof profile.defaultQuoteValidityDays === 'number' ? profile.defaultQuoteValidityDays : 30,
+          defaultLaborBillingRate: typeof profile.defaultLaborBillingRate === 'number' ? profile.defaultLaborBillingRate : 400,
+          defaultPartsMarkupPercent: typeof profile.defaultPartsMarkupPercent === 'number' ? profile.defaultPartsMarkupPercent : 20,
+          defaultLaborMarkupPercent: typeof profile.defaultLaborMarkupPercent === 'number' ? profile.defaultLaborMarkupPercent : 10,
+          defaultEquipmentBurdenRate: typeof profile.defaultEquipmentBurdenRate === 'number' ? profile.defaultEquipmentBurdenRate : 150,
+          autoInvoiceOnQuoteAccept: Boolean(profile.autoInvoiceOnQuoteAccept),
+          timezone: profile.timezone || 'Africa/Lusaka',
+          dateFormat: profile.dateFormat || 'DD/MM/YYYY',
+        });
+      }
+      setSettingsLoaded(true);
     } catch (e) {
-      console.error("Failed to load dictionary settings", e);
+      console.error('Failed to load organisation settings', e);
     }
-  };
+  }, [user]);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => {
     refreshDictionary();
-  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refreshDictionary]);
 
-  // Translation function
-  const t = (key: string, fallback?: string): string => {
+  const t = useCallback((key: string, fallback?: string): string => {
     return dict[key] || fallback || key;
-  };
+  }, [dict]);
 
-  const formatMoney = (amount: number | undefined | null): string => {
-    if (amount === null || amount === undefined) return `${currency} 0.00`;
-    return `${currency} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
+  const formatMoney = useCallback((amount: number | undefined | null, decimals = 2): string => {
+    const val = amount ?? 0;
+    return `${orgSettings.currency} ${val.toLocaleString(undefined, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })}`;
+  }, [orgSettings.currency]);
 
   return (
-    <DictionaryContext.Provider value={{ dict, t, refreshDictionary, workspaceName, currency, formatMoney }}>
+    <DictionaryContext.Provider value={{ ...orgSettings, dict, t, refreshDictionary, formatMoney, settingsLoaded }}>
       {children}
     </DictionaryContext.Provider>
   );

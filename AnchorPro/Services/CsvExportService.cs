@@ -8,12 +8,13 @@ namespace AnchorPro.Services
 {
     public class CsvExportService : IExportService
     {
-        public byte[] GenerateJobHistoryCsv(List<JobCard> jobs)
+        public byte[] GenerateJobHistoryCsv(List<JobCard> jobs, string currencyCode = "ZMW")
         {
             var sb = new StringBuilder();
+            var ccy = string.IsNullOrWhiteSpace(currencyCode) ? "ZMW" : currencyCode.Trim().ToUpperInvariant();
             
             // Header
-            sb.AppendLine("Job Number,Type,Description,Priority,Status,Equipment,Technician,Created Date,Completed Date,Labor Cost (ZMW),Parts Cost (ZMW),Total Cost (ZMW)");
+            sb.AppendLine($"Job Number,Type,Description,Priority,Status,Equipment,Technician,Created Date,Completed Date,Labor Cost ({ccy}),Parts Cost ({ccy}),Total Cost ({ccy})");
 
             foreach (var job in jobs)
             {
@@ -193,10 +194,11 @@ namespace AnchorPro.Services
             return ms.ToArray();
         }
 
-        public byte[] GenerateJobHistoryExcel(List<JobCard> jobs)
+        public byte[] GenerateJobHistoryExcel(List<JobCard> jobs, string currencyCode = "ZMW")
         {
             using var workbook = new ClosedXML.Excel.XLWorkbook();
             var ws = workbook.Worksheets.Add("Jobs Export");
+            var ccy = string.IsNullOrWhiteSpace(currencyCode) ? "ZMW" : currencyCode.Trim().ToUpperInvariant();
 
             // Headers
             ws.Cell(1, 1).Value = "#";
@@ -211,9 +213,9 @@ namespace AnchorPro.Services
             ws.Cell(1, 10).Value = "Scheduled End";
             ws.Cell(1, 11).Value = "Created Date";
             ws.Cell(1, 12).Value = "Completed Date";
-            ws.Cell(1, 13).Value = "Labor Cost (ZMW)";
-            ws.Cell(1, 14).Value = "Parts Cost (ZMW)";
-            ws.Cell(1, 15).Value = "Total Cost (ZMW)";
+            ws.Cell(1, 13).Value = $"Labor Cost ({ccy})";
+            ws.Cell(1, 14).Value = $"Parts Cost ({ccy})";
+            ws.Cell(1, 15).Value = $"Total Cost ({ccy})";
 
             // Header Style
             var headerRange = ws.Range(1, 1, 1, 15);

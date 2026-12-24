@@ -42,7 +42,7 @@ export default function JobDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { isTechnician, hasRole, user } = useAuth();
-  const { t } = useDictionary();
+  const { t, currency, defaultTaxRate, formatMoney } = useDictionary();
   const toast = useToast();
   const id = parseInt(params.id as string);
 
@@ -1553,12 +1553,12 @@ export default function JobDetailPage() {
                   ].map(row => (
                     <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '4px 0' }}>
                       <span style={{ color: 'var(--text-secondary)' }}>{row.label}</span>
-                      <span style={{ fontWeight: 500 }}>K {(row.value || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span style={{ fontWeight: 500 }}>{formatMoney(row.value || 0)}</span>
                     </div>
                   ))}
                   <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 6, paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                     <span style={{ color: 'var(--text-muted)' }}>Total Operational Cost</span>
-                    <span style={{ fontWeight: 600 }}>K {(job.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ fontWeight: 600 }}>{formatMoney(job.totalCost || 0)}</span>
                   </div>
                 </div>
 
@@ -1569,7 +1569,7 @@ export default function JobDetailPage() {
                       Negotiated Price
                     </div>
                     <div className="form-field" style={{ marginBottom: 10 }}>
-                      <label className="form-label">Negotiated Subtotal (ZMW)</label>
+                      <label className="form-label">Negotiated Subtotal ({currency})</label>
                       <input
                         type="number" step="0.01" min="0"
                         className="form-input"
@@ -1579,8 +1579,8 @@ export default function JobDetailPage() {
                       />
                       {quoteEditForm.subtotal && (
                         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                          VAT (16%): K {(parseFloat(quoteEditForm.subtotal || '0') * 0.16).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          {' '}→ Total: K {(parseFloat(quoteEditForm.subtotal || '0') * 1.16).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          VAT ({quotation?.taxRate ?? defaultTaxRate}%): {formatMoney(parseFloat(quoteEditForm.subtotal || '0') * ((quotation?.taxRate ?? defaultTaxRate) / 100))}
+                          {' '}→ Total: {formatMoney(parseFloat(quoteEditForm.subtotal || '0') * (1 + (quotation?.taxRate ?? defaultTaxRate) / 100))}
                         </div>
                       )}
                     </div>

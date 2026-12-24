@@ -325,7 +325,12 @@ namespace AnchorPro.Services
                     deptId = dept.Id;
                 }
 
-                decimal hourlyRate = 150.00m;
+                var defaultBurdenSetting = await context.SystemSettings
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.TenantId == tenantId && s.Key == "Fin.DefaultEquipmentBurdenRate");
+                decimal hourlyRate = decimal.TryParse(defaultBurdenSetting?.Value, out var configuredBurden) && configuredBurden >= 0
+                    ? configuredBurden
+                    : decimal.Parse(TenantSettingsDefaults.GetDefault("Fin.DefaultEquipmentBurdenRate", "150.0"));
                 var rateStr = GetValue(rateIdx);
                 if (!string.IsNullOrWhiteSpace(rateStr) && decimal.TryParse(rateStr, out var parsedRate))
                 {

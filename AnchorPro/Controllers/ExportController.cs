@@ -15,12 +15,18 @@ namespace AnchorPro.Controllers
         private readonly IExportService _exportService;
         private readonly IJobCardService _jobCardService;
         private readonly IDashboardService _dashboardService;
+        private readonly ISettingsService _settingsService;
 
-        public ExportController(IExportService exportService, IJobCardService jobCardService, IDashboardService dashboardService)
+        public ExportController(
+            IExportService exportService,
+            IJobCardService jobCardService,
+            IDashboardService dashboardService,
+            ISettingsService settingsService)
         {
             _exportService = exportService;
             _jobCardService = jobCardService;
             _dashboardService = dashboardService;
+            _settingsService = settingsService;
         }
 
         /// <summary>
@@ -30,7 +36,8 @@ namespace AnchorPro.Controllers
         public async Task<IActionResult> ExportJobsCsv()
         {
             var jobs = await _jobCardService.GetAllJobCardsAsync();
-            var csvBytes = _exportService.GenerateJobHistoryCsv(jobs);
+            var currency = await _settingsService.GetSettingAsync("Org.Currency");
+            var csvBytes = _exportService.GenerateJobHistoryCsv(jobs, currency);
             return File(csvBytes, "text/csv", $"job-export-{DateTime.UtcNow:yyyyMMdd}.csv");
         }
 
@@ -41,7 +48,8 @@ namespace AnchorPro.Controllers
         public async Task<IActionResult> ExportJobsExcel()
         {
             var jobs = await _jobCardService.GetAllJobCardsAsync();
-            var excelBytes = _exportService.GenerateJobHistoryExcel(jobs);
+            var currency = await _settingsService.GetSettingAsync("Org.Currency");
+            var excelBytes = _exportService.GenerateJobHistoryExcel(jobs, currency);
             return File(excelBytes,
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 $"job-export-{DateTime.UtcNow:yyyyMMdd}.xlsx");

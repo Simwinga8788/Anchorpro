@@ -127,5 +127,73 @@ namespace AnchorPro.Services
                 await context.SaveChangesAsync();
             }
         }
+
+        public async Task<List<LabourTimeEntryDto>> GetLabourTimeLogsAsync(int days = 30)
+        {
+            using var context = _factory.CreateDbContext();
+            var cutoff = DateTime.UtcNow.AddDays(-Math.Clamp(days, 1, 3650));
+
+            var tasks = await context.JobTasks
+                .AsNoTracking()
+                .Include(t => t.AssignedTechnician)
+                .Include(t => t.DowntimeEntries)
+                .Include(t => t.JobCard)
+                    .ThenInclude(j => j!.Equipment)
+                .Include(t => t.JobCard)
+                    .ThenInclude(j => j!.AssignedTechnician)
+                .Where(t => t.JobCard != null &&
+                            (t.CreatedAt >= cutoff ||
+                             (t.ActualStartDate.HasValue && t.ActualStartDate.Value >= cutoff) ||
+                             (t.CompletedAt.HasValue && t.CompletedAt.Value >= cutoff) ||
+                             !t.IsCompleted))
+                .OrderByDescending(t => t.ActualStartDate ?? t.UpdatedAt ?? t.CreatedAt)
+                .ToListAsync();
+
+            var result = new List<LabourTimeEntryDto>(tasks.Count);
+            foreach (var t in tasks)
+            {
+                var job = t.JobCard!;
+                var tech = t.AssignedTechnician ?? job.AssignedTechnician;
+                var techName = tech != null
+                    ? $"{tech.FirstName ?? ""} {tech.LastName ?? ""}".Trim()
+                    : "Unassigned";
+                if (string.IsNullOrWhiteSpace(techName))
+                    techName = tech?.UserName ?? "Unassigned";
+
+                var pauses = t.DowntimeEntries?.OrderByDescending(d => d.StartTime).ToList() ?? new List<DowntimeEntry>();
+                var activePause = pauses.FirstOrDefault(d => !d.EndTime.HasValue);
+                var lastResolvedPause = pauses.FirstOrDefault(d => d.EndTime.HasValue);
+
+                result.Add(new LabourTimeEntryDto
+                {
+                    TaskId = t.Id,
+                    JobCardId = job.Id,
+                    JobNumber = job.JobNumber ?? $"#{job.Id}",
+                    JobDescription = job.Description,
+                    JobStatus = job.Status.ToString(),
+                    EquipmentId = job.EquipmentId,
+                    EquipmentName = job.Equipment?.Name ?? "Equipment",
+                    FleetNumber = job.Equipment?.FleetNumber,
+                    TaskName = t.Name,
+                    TaskStatus = t.IsCompleted ? "Completed" : t.TaskStatus.ToString(),
+                    IsCompleted = t.IsCompleted,
+                    TechnicianId = tech?.Id,
+                    TechnicianName = techName,
+                    StartTime = t.ActualStartDate ?? job.ActualStartDate,
+                    EndTime = t.CompletedAt ?? (t.IsCompleted ? job.ActualEndDate : null),
+                    PlannedStartDate = t.PlannedStartDate ?? job.ScheduledStartDate,
+                    EstimatedDurationMinutes = t.EstimatedDurationMinutes,
+                    LoggedDurationMinutes = t.ActualDurationMinutes,
+                    PauseCount = pauses.Count,
+                    PausedMinutes = pauses.Sum(d => d.DurationMinutes),
+                    IsCurrentlyPaused = activePause != null,
+                    LastPausedAt = pauses.FirstOrDefault()?.StartTime,
+                    LastResumedAt = lastResolvedPause?.EndTime,
+                    DelayReason = t.DelayReason
+                });
+            }
+
+            return result;
+        }
     }
 }

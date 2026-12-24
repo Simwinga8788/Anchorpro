@@ -251,7 +251,13 @@ namespace AnchorPro.Controllers
             // Update tenant owner
             tenant.OwnerId = user.Id;
 
-            // Provision 14-day Trial Subscription so equipment/jobs/users limits work out of the box
+            // Provision Trial Subscription using platform-configured trial period (Platform.TrialDays)
+            var trialSetting = await _db.SystemSettings
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.TenantId == null && s.Key == "Platform.TrialDays");
+            int trialDays = int.TryParse(trialSetting?.Value, out var parsedTrial) && parsedTrial > 0 ? parsedTrial : 14;
+
             var plan = req.PlanId.HasValue
                 ? await _db.SubscriptionPlans.FindAsync(req.PlanId.Value)
                 : await _db.SubscriptionPlans.Where(p => p.IsActive).OrderByDescending(p => p.MaxEquipment).FirstOrDefaultAsync();
@@ -267,12 +273,16 @@ namespace AnchorPro.Controllers
                     AutoRenew = false,
                     GracePeriodDays = 7,
                     StartDate = DateTime.UtcNow,
-                    TrialEndDate = DateTime.UtcNow.AddDays(14),
-                    NextBillingDate = DateTime.UtcNow.AddDays(14),
+                    TrialEndDate = DateTime.UtcNow.AddDays(trialDays),
+                    NextBillingDate = DateTime.UtcNow.AddDays(trialDays),
                     CreatedAt = DateTime.UtcNow,
                     CreatedBy = user.Id
                 });
             }
+
+            // Provision explicit documented organisation settings defaults in DB (no silent fallbacks)
+            await AnchorPro.Services.TenantSettingsDefaults.SeedTenantDefaultsAsync(
+                _db, tenant.Id, tenant.Name, req.Timezone, user.Id);
 
             // Seed starter JobTypes & DowntimeCategories for the new tenant
             _db.JobTypes.AddRange(

@@ -1866,6 +1866,10 @@ namespace AnchorPro.Services
                     EstimatedMinutes = c.EstimatedMinutes > 0 ? c.EstimatedMinutes : 30
                 }).ToList();
 
+            var effSettings = await _settingsService.GetEffectiveTenantSettingsAsync(equip.TenantId);
+            decimal defaultWarnHours = TenantSettingsDefaults.GetDecimal(effSettings, "Maint.DefaultWarningHours");
+            int defaultWarnDays = TenantSettingsDefaults.GetInt(effSettings, "Maint.DefaultWarningDays");
+
             var plan = new MaintenancePlan
             {
                 TenantId = equip.TenantId,
@@ -1876,8 +1880,8 @@ namespace AnchorPro.Services
                 TriggerType = req.TriggerType,
                 IntervalHours = req.TriggerType == MaintenanceTriggerType.CalendarDays ? null : req.IntervalHours,
                 IntervalDays = req.TriggerType == MaintenanceTriggerType.OperatingHours ? null : req.IntervalDays,
-                WarningThresholdHours = Math.Max(0m, req.WarningThresholdHours),
-                WarningThresholdDays = Math.Max(0, req.WarningThresholdDays),
+                WarningThresholdHours = req.WarningThresholdHours > 0m ? req.WarningThresholdHours : defaultWarnHours,
+                WarningThresholdDays = req.WarningThresholdDays > 0 ? req.WarningThresholdDays : defaultWarnDays,
                 CycleNumber = 1,
                 LastServicedHours = lastHrs,
                 LastServiceHoursBasis = PmBaselineBasis.VerifiedMeterReading,

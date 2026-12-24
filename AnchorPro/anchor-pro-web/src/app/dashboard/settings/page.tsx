@@ -202,7 +202,7 @@ IN WITNESS WHEREOF, the parties have executed this Contract as of the date first
 export default function SettingsPage() {
   const { user, logout } = useAuth();
   const isAdmin = user?.roles?.includes('Admin') || user?.roles?.includes('PlatformOwner');
-  const { refreshDictionary, dict } = useDictionary();
+  const { refreshDictionary, dict, formatMoney } = useDictionary();
   const { toasts, show } = useToast();
 
   const [activeTab, setActiveTab] = useState('profile');
@@ -237,8 +237,12 @@ export default function SettingsPage() {
     partsMarkup: '20.0',
     laborBillingRate: '400.0',
     laborMarkup: '10.0',
+    equipmentBurdenRate: '150.0',
     defaultTaxRate: '16.0',
     paymentTermsDays: '30',
+    paymentTermsLabel: 'Net 30',
+    quoteValidityDays: '30',
+    bankTransferInstructions: '',
     autoInvoiceOnQuoteAccept: false,
   });
   const [savingFin, setSavingFin] = useState(false);
@@ -249,10 +253,15 @@ export default function SettingsPage() {
       await settingsApi.upsert('Fin.DefaultPartsMarkupPercent', finForm.partsMarkup, 'Default parts markup percentage', 'Financial & Markups');
       await settingsApi.upsert('Fin.DefaultLaborBillingRate', finForm.laborBillingRate, 'Default labor billing rate per hour', 'Financial & Markups');
       await settingsApi.upsert('Fin.DefaultLaborMarkupPercent', finForm.laborMarkup, 'Default labor markup percentage', 'Financial & Markups');
+      await settingsApi.upsert('Fin.DefaultEquipmentBurdenRate', finForm.equipmentBurdenRate, 'Default hourly equipment downtime/burden rate', 'Financial & Markups');
       await settingsApi.upsert('Fin.DefaultTaxRate', finForm.defaultTaxRate, 'Default VAT / tax percentage applied to quotations and invoices', 'Financial & Markups');
       await settingsApi.upsert('Fin.DefaultPaymentTermsDays', finForm.paymentTermsDays, 'Default payment terms in days for invoices and vendor bills', 'Financial & Markups');
+      await settingsApi.upsert('Fin.PaymentTermsLabel', finForm.paymentTermsLabel, 'Payment terms label printed on invoices', 'Financial & Markups');
+      await settingsApi.upsert('Fin.DefaultQuoteValidityDays', finForm.quoteValidityDays, 'Default quotation validity window in days', 'Financial & Markups');
+      await settingsApi.upsert('Fin.BankTransferInstructions', finForm.bankTransferInstructions, 'Bank transfer instructions printed on customer invoices', 'Financial & Markups');
       await settingsApi.upsert('Fin.AutoInvoiceOnQuoteAccept', String(finForm.autoInvoiceOnQuoteAccept), 'Automatically generate full invoice immediately when a quotation is accepted (legacy behavior)', 'Financial & Markups');
-      show('Financial & markup settings saved');
+      await refreshDictionary();
+      show('Financial & commercial settings saved');
     } catch (e: any) {
       show(e.message || 'Failed to save financial settings', 'error');
     } finally {
@@ -289,6 +298,15 @@ export default function SettingsPage() {
     timezone: 'Africa/Lusaka', dateFormat: 'DD/MM/YYYY',
     workingDaysStart: '07:00', workingDaysEnd: '17:00',
     defaultPmJobTypeId: '',
+    jobNumberPrefix: '',
+    jobNumberStartingSequence: '1000',
+    invoiceNumberPrefix: 'INV',
+    quotationNumberPrefix: 'QTN',
+    maintDefaultWarningHours: '50',
+    maintDefaultWarningDays: '7',
+    minGrossMarginWarningPercent: '15',
+    costOverrunWarningPercent: '90',
+    techOverloadWarningPercent: '85',
   });
   const [savingOp, setSavingOp] = useState(false);
 
@@ -326,6 +344,7 @@ export default function SettingsPage() {
     Smtp_Host: '', Smtp_Port: '587', Smtp_User: '', Smtp_Pass: '',
     Email_From_Name: '', Email_From_Address: ''
   });
+  const [hasSmtpPass, setHasSmtpPass] = useState(false);
   const [showSmtpModal, setShowSmtpModal] = useState(false);
   const [savingSmtp, setSavingSmtp] = useState(false);
   const [isSmtpConfigured, setIsSmtpConfigured] = useState(false);
@@ -355,25 +374,38 @@ export default function SettingsPage() {
         partsMarkup: g('Fin.DefaultPartsMarkupPercent', '20.0'),
         laborBillingRate: g('Fin.DefaultLaborBillingRate', '400.0'),
         laborMarkup: g('Fin.DefaultLaborMarkupPercent', '10.0'),
+        equipmentBurdenRate: g('Fin.DefaultEquipmentBurdenRate', '150.0'),
         defaultTaxRate: g('Fin.DefaultTaxRate', '16.0'),
         paymentTermsDays: g('Fin.DefaultPaymentTermsDays', '30'),
+        paymentTermsLabel: g('Fin.PaymentTermsLabel', 'Net 30'),
+        quoteValidityDays: g('Fin.DefaultQuoteValidityDays', '30'),
+        bankTransferInstructions: g('Fin.BankTransferInstructions', ''),
         autoInvoiceOnQuoteAccept: g('Fin.AutoInvoiceOnQuoteAccept', 'false') === 'true',
       });
       setOpSettings(p => ({
         ...p,
-        defaultSlaHours:        g('Op.DefaultSlaHours',        p.defaultSlaHours),
-        criticalSlaHours:       g('Op.CriticalSlaHours',       p.criticalSlaHours),
-        overdueWarningHours:    g('Op.OverdueWarningHours',    p.overdueWarningHours),
-        lowStockThreshold:      g('Op.LowStockThreshold',      p.lowStockThreshold),
-        autoAssignEnabled:      g('Op.AutoAssignEnabled',      'false') === 'true',
-        requireSafetyPermit:    g('Op.RequireSafetyPermit',    'true')  === 'true',
-        allowTechnicianCloseJob:g('Op.AllowTechnicianCloseJob','false') === 'true',
-        maxJobsPerTechnician:   g('Op.MaxJobsPerTechnician',   p.maxJobsPerTechnician),
-        timezone:               g('Op.Timezone',               p.timezone),
-        dateFormat:             g('Op.DateFormat',             p.dateFormat),
-        workingDaysStart:       g('Op.WorkingDaysStart',       p.workingDaysStart),
-        workingDaysEnd:         g('Op.WorkingDaysEnd',         p.workingDaysEnd),
-        defaultPmJobTypeId:     g('Op.DefaultPmJobTypeId',     ''),
+        defaultSlaHours:              g('Op.DefaultSlaHours',              p.defaultSlaHours),
+        criticalSlaHours:             g('Op.CriticalSlaHours',             p.criticalSlaHours),
+        overdueWarningHours:          g('Op.OverdueWarningHours',          p.overdueWarningHours),
+        lowStockThreshold:            g('Op.LowStockThreshold',            p.lowStockThreshold),
+        autoAssignEnabled:            g('Op.AutoAssignEnabled',            'false') === 'true',
+        requireSafetyPermit:          g('Op.RequireSafetyPermit',          'true')  === 'true',
+        allowTechnicianCloseJob:      g('Op.AllowTechnicianCloseJob',      'false') === 'true',
+        maxJobsPerTechnician:         g('Op.MaxJobsPerTechnician',         p.maxJobsPerTechnician),
+        timezone:                     g('Op.Timezone',                     p.timezone),
+        dateFormat:                   g('Op.DateFormat',                   p.dateFormat),
+        workingDaysStart:             g('Op.WorkingDaysStart',             p.workingDaysStart),
+        workingDaysEnd:               g('Op.WorkingDaysEnd',               p.workingDaysEnd),
+        defaultPmJobTypeId:           g('Op.DefaultPmJobTypeId',           ''),
+        jobNumberPrefix:              g('Org.JobNumberPrefix',             ''),
+        jobNumberStartingSequence:    g('Org.JobNumberStartingSequence',   '1000'),
+        invoiceNumberPrefix:          g('Org.InvoiceNumberPrefix',         'INV'),
+        quotationNumberPrefix:        g('Org.QuotationNumberPrefix',       'QTN'),
+        maintDefaultWarningHours:     g('Maint.DefaultWarningHours',       '50'),
+        maintDefaultWarningDays:      g('Maint.DefaultWarningDays',        '7'),
+        minGrossMarginWarningPercent: g('Op.MinGrossMarginWarningPercent', '15'),
+        costOverrunWarningPercent:    g('Op.CostOverrunWarningPercent',    '90'),
+        techOverloadWarningPercent:   g('Op.TechOverloadWarningPercent',   '85'),
       }));
       setNotifSettings(p => ({
         ...p,
@@ -386,11 +418,13 @@ export default function SettingsPage() {
         notifyWeeklySummary:      g('Notify.WeeklySummary',         'true') === 'true',
         notifyCriticalAsset:      g('Notify.CriticalAsset',         'true') === 'true',
       }));
+      const smtpPassMeta = all.find((s: any) => s.key === 'Smtp_Pass');
+      setHasSmtpPass(Boolean(smtpPassMeta?.hasValue));
       setSmtpForm({
         Smtp_Host: g('Smtp_Host', ''),
         Smtp_Port: g('Smtp_Port', '587'),
         Smtp_User: g('Smtp_User', ''),
-        Smtp_Pass: g('Smtp_Pass', ''),
+        Smtp_Pass: '', // Never populated from API — secrets are masked server-side
         Email_From_Name: g('Email_From_Name', ''),
         Email_From_Address: g('Email_From_Address', ''),
       });
@@ -462,7 +496,8 @@ export default function SettingsPage() {
       });
       await settingsApi.upsert('Org.Name', orgForm.name, 'Organisation name', 'Org');
       await settingsApi.upsert('Org.Currency', orgForm.currency, 'Default currency', 'Org');
-      show('Workspace settings saved');
+      await refreshDictionary();
+      show('Organisation settings saved');
     } catch (e: any) { show(e.message || 'Failed to save', 'error'); }
     finally { setSavingOrg(false); }
   };
@@ -486,23 +521,33 @@ export default function SettingsPage() {
   const handleSaveOpSettings = async () => {
     setSavingOp(true);
     try {
-      const entries: [string, string][] = [
-        ['Op.DefaultSlaHours',         opSettings.defaultSlaHours],
-        ['Op.CriticalSlaHours',        opSettings.criticalSlaHours],
-        ['Op.OverdueWarningHours',     opSettings.overdueWarningHours],
-        ['Op.LowStockThreshold',       opSettings.lowStockThreshold],
-        ['Op.AutoAssignEnabled',       String(opSettings.autoAssignEnabled)],
-        ['Op.RequireSafetyPermit',     String(opSettings.requireSafetyPermit)],
-        ['Op.AllowTechnicianCloseJob', String(opSettings.allowTechnicianCloseJob)],
-        ['Op.MaxJobsPerTechnician',    opSettings.maxJobsPerTechnician],
-        ['Op.Timezone',               opSettings.timezone],
-        ['Op.DateFormat',             opSettings.dateFormat],
-        ['Op.WorkingDaysStart',       opSettings.workingDaysStart],
-        ['Op.WorkingDaysEnd',         opSettings.workingDaysEnd],
-        ['Op.DefaultPmJobTypeId',     opSettings.defaultPmJobTypeId],
+      const entries: [string, string, string][] = [
+        ['Op.DefaultSlaHours',              opSettings.defaultSlaHours,              'Operational'],
+        ['Op.CriticalSlaHours',             opSettings.criticalSlaHours,             'Operational'],
+        ['Op.OverdueWarningHours',          opSettings.overdueWarningHours,          'Operational'],
+        ['Op.LowStockThreshold',            opSettings.lowStockThreshold,            'Operational'],
+        ['Op.AutoAssignEnabled',            String(opSettings.autoAssignEnabled),    'Operational'],
+        ['Op.RequireSafetyPermit',          String(opSettings.requireSafetyPermit),  'Operational'],
+        ['Op.AllowTechnicianCloseJob',      String(opSettings.allowTechnicianCloseJob), 'Operational'],
+        ['Op.MaxJobsPerTechnician',         opSettings.maxJobsPerTechnician,         'Operational'],
+        ['Op.Timezone',                     opSettings.timezone,                     'Operational'],
+        ['Op.DateFormat',                   opSettings.dateFormat,                   'Operational'],
+        ['Op.WorkingDaysStart',             opSettings.workingDaysStart,             'Operational'],
+        ['Op.WorkingDaysEnd',               opSettings.workingDaysEnd,               'Operational'],
+        ['Op.DefaultPmJobTypeId',           opSettings.defaultPmJobTypeId,           'Operational'],
+        ['Org.JobNumberPrefix',             opSettings.jobNumberPrefix,              'Numbering'],
+        ['Org.JobNumberStartingSequence',   opSettings.jobNumberStartingSequence,    'Numbering'],
+        ['Org.InvoiceNumberPrefix',         opSettings.invoiceNumberPrefix,          'Numbering'],
+        ['Org.QuotationNumberPrefix',       opSettings.quotationNumberPrefix,        'Numbering'],
+        ['Maint.DefaultWarningHours',       opSettings.maintDefaultWarningHours,     'Operational'],
+        ['Maint.DefaultWarningDays',        opSettings.maintDefaultWarningDays,      'Operational'],
+        ['Op.MinGrossMarginWarningPercent', opSettings.minGrossMarginWarningPercent, 'Operational'],
+        ['Op.CostOverrunWarningPercent',    opSettings.costOverrunWarningPercent,    'Operational'],
+        ['Op.TechOverloadWarningPercent',   opSettings.techOverloadWarningPercent,   'Operational'],
       ];
-      for (const [k, v] of entries) await settingsApi.upsert(k, v, '', 'Operational');
-      show('Operational settings saved');
+      for (const [k, v, grp] of entries) await settingsApi.upsert(k, v, '', grp);
+      await refreshDictionary();
+      show('Operational, numbering & threshold settings saved');
     } catch (e: any) { show(e.message || 'Failed', 'error'); }
     finally { setSavingOp(false); }
   };
@@ -561,7 +606,11 @@ export default function SettingsPage() {
       await settingsApi.upsert('Smtp_Host', smtpForm.Smtp_Host, 'SMTP Host Address', 'Integrations');
       await settingsApi.upsert('Smtp_Port', smtpForm.Smtp_Port, 'SMTP Port', 'Integrations');
       await settingsApi.upsert('Smtp_User', smtpForm.Smtp_User, 'SMTP Username', 'Integrations');
-      await settingsApi.upsert('Smtp_Pass', smtpForm.Smtp_Pass, 'SMTP Password', 'Integrations');
+      if (smtpForm.Smtp_Pass.trim()) {
+        await settingsApi.upsert('Smtp_Pass', smtpForm.Smtp_Pass, 'SMTP Password', 'Integrations');
+        setHasSmtpPass(true);
+        setSmtpForm(f => ({ ...f, Smtp_Pass: '' }));
+      }
       await settingsApi.upsert('Email_From_Name', smtpForm.Email_From_Name, 'Email From Name', 'Integrations');
       await settingsApi.upsert('Email_From_Address', smtpForm.Email_From_Address, 'Email From Address', 'Integrations');
       setIsSmtpConfigured(!!smtpForm.Smtp_Host);
@@ -792,29 +841,44 @@ export default function SettingsPage() {
                   <option value="ZAR">South African Rand (ZAR)</option>
                   <option value="KES">Kenyan Shilling (KES)</option>
                   <option value="GBP">British Pound (GBP)</option>
+                  <option value="EUR">Euro (EUR)</option>
                 </select>
               </FormRow>
             </div>
           </SectionCard>
 
           {isAdmin && (
-            <SectionCard title="Financial & Markup Defaults" subtitle="Set your default profit margins and hourly billing rates applied directly to new quotations" icon={<CreditCard size={16} />}
+            <SectionCard title="Financial, Commercial & Markup Defaults" subtitle="Persisted organisation defaults applied across quotations, Custom Markup Builder, invoices, and vendor bills" icon={<CreditCard size={16} />}
               footer={<SaveBtn loading={savingFin} onClick={handleSaveFin} />}>
               <div className="settings-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
-                <FormRow label="Default Parts Markup (%)" hint="Markup added to the inventory/parts cost (e.g. 20%)">
+                <FormRow label="Default Parts Markup (%)" hint="Markup added to inventory/parts cost (e.g. 20%)">
                   <input className="form-input" type="number" step="0.1" min="0" value={finForm.partsMarkup} onChange={e => setFinForm({ ...finForm, partsMarkup: e.target.value })} />
                 </FormRow>
-                <FormRow label="Default Labor Billing Rate (per hour)" hint={`Hourly billing rate charged to clients (in ${orgForm.currency || 'ZMW'})`}>
+                <FormRow label="Default Labor Billing Rate (per hour)" hint={`Hourly workshop labour rate (${orgForm.currency || 'ZMW'})`}>
                   <input className="form-input" type="number" step="0.01" min="0" value={finForm.laborBillingRate} onChange={e => setFinForm({ ...finForm, laborBillingRate: e.target.value })} />
                 </FormRow>
-                <FormRow label="Default Labor Markup (%)" hint="Extra profit markup applied to labor billing (e.g. 10%)">
+                <FormRow label="Default Labor Markup (%)" hint="Extra markup applied to labour billing (e.g. 10%)">
                   <input className="form-input" type="number" step="0.1" min="0" value={finForm.laborMarkup} onChange={e => setFinForm({ ...finForm, laborMarkup: e.target.value })} />
                 </FormRow>
-                <FormRow label="Default Tax / VAT Rate (%)" hint="Applied automatically to new quotations and invoices">
+                <FormRow label="Default Equipment Burden Rate (per hour)" hint={`Default hourly downtime/burden rate for imported assets (${orgForm.currency || 'ZMW'})`}>
+                  <input className="form-input" type="number" step="0.01" min="0" value={finForm.equipmentBurdenRate} onChange={e => setFinForm({ ...finForm, equipmentBurdenRate: e.target.value })} />
+                </FormRow>
+                <FormRow label="Default Tax / VAT Rate (%)" hint="Applied automatically to quotations, invoices & print views">
                   <input className="form-input" type="number" step="0.1" min="0" max="100" value={finForm.defaultTaxRate} onChange={e => setFinForm({ ...finForm, defaultTaxRate: e.target.value })} />
                 </FormRow>
-                <FormRow label="Payment Terms (Days)" hint="Default due date window for invoices & vendor bills">
-                  <input className="form-input" type="number" step="1" min="1" value={finForm.paymentTermsDays} onChange={e => setFinForm({ ...finForm, paymentTermsDays: e.target.value })} />
+                <FormRow label="Default Quotation Validity (Days)" hint="Expiry window applied when generating new quotations">
+                  <input className="form-input" type="number" step="1" min="1" max="365" value={finForm.quoteValidityDays} onChange={e => setFinForm({ ...finForm, quoteValidityDays: e.target.value })} />
+                </FormRow>
+                <FormRow label="Payment Terms (Days)" hint="Default due-date window for invoices & vendor bills">
+                  <input className="form-input" type="number" step="1" min="1" max="365" value={finForm.paymentTermsDays} onChange={e => setFinForm({ ...finForm, paymentTermsDays: e.target.value })} />
+                </FormRow>
+                <FormRow label="Payment Terms Label" hint="Printed on customer invoices (e.g. Net 30, Due on Receipt)">
+                  <input className="form-input" value={finForm.paymentTermsLabel} onChange={e => setFinForm({ ...finForm, paymentTermsLabel: e.target.value })} placeholder="Net 30" />
+                </FormRow>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <FormRow label="Bank Transfer / Remittance Instructions" hint="Optional bank account details printed on customer invoices (left blank if omitted)">
+                  <input className="form-input" value={finForm.bankTransferInstructions} onChange={e => setFinForm({ ...finForm, bankTransferInstructions: e.target.value })} placeholder="e.g. Bank Name · Account #: ... · Branch: ..." />
                 </FormRow>
               </div>
               <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
@@ -958,6 +1022,47 @@ export default function SettingsPage() {
                   checked={(opSettings as any)[r.key]}
                   onChange={v => setOpSettings(s => ({ ...s, [r.key]: v }))} />
               ))}
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Document Numbering & Maintenance Defaults" subtitle="Configure job card numbering, PM advance warning windows, and operational advisory thresholds" icon={<Settings size={16} />}>
+            <div className="settings-grid-2">
+              <FormRow label="Job Card Number Prefix" hint="Optional prefix (leave blank for numeric 1001, 1002...)">
+                <input className="form-input" value={opSettings.jobNumberPrefix} maxLength={12}
+                  onChange={e => setOpSettings(s => ({ ...s, jobNumberPrefix: e.target.value }))} placeholder="e.g. WO-" />
+              </FormRow>
+              <FormRow label="Job Card Starting Sequence" hint="Minimum base sequence for auto-numbered job cards">
+                <input className="form-input" type="number" min="1" value={opSettings.jobNumberStartingSequence}
+                  onChange={e => setOpSettings(s => ({ ...s, jobNumberStartingSequence: e.target.value }))} />
+              </FormRow>
+              <FormRow label="Invoice Number Prefix" hint="Used for newly generated invoices (e.g. INV)">
+                <input className="form-input" value={opSettings.invoiceNumberPrefix} maxLength={12}
+                  onChange={e => setOpSettings(s => ({ ...s, invoiceNumberPrefix: e.target.value }))} />
+              </FormRow>
+              <FormRow label="Quotation Number Prefix" hint="Used for newly generated quotations (e.g. QTN)">
+                <input className="form-input" value={opSettings.quotationNumberPrefix} maxLength={12}
+                  onChange={e => setOpSettings(s => ({ ...s, quotationNumberPrefix: e.target.value }))} />
+              </FormRow>
+              <FormRow label="Default PM Warning (Hours)" hint="Advance operating-hour warning for new PM plans">
+                <input className="form-input" type="number" min="0" value={opSettings.maintDefaultWarningHours}
+                  onChange={e => setOpSettings(s => ({ ...s, maintDefaultWarningHours: e.target.value }))} />
+              </FormRow>
+              <FormRow label="Default PM Warning (Days)" hint="Advance calendar-day warning for new PM plans">
+                <input className="form-input" type="number" min="0" value={opSettings.maintDefaultWarningDays}
+                  onChange={e => setOpSettings(s => ({ ...s, maintDefaultWarningDays: e.target.value }))} />
+              </FormRow>
+              <FormRow label="Min Gross Margin Advisory (%)" hint="Flag completed jobs below this margin in Intelligence">
+                <input className="form-input" type="number" min="0" max="100" value={opSettings.minGrossMarginWarningPercent}
+                  onChange={e => setOpSettings(s => ({ ...s, minGrossMarginWarningPercent: e.target.value }))} />
+              </FormRow>
+              <FormRow label="Cost Overrun Warning (% of Quote)" hint="Alert when actual cost exceeds this % of accepted quote">
+                <input className="form-input" type="number" min="10" max="500" value={opSettings.costOverrunWarningPercent}
+                  onChange={e => setOpSettings(s => ({ ...s, costOverrunWarningPercent: e.target.value }))} />
+              </FormRow>
+              <FormRow label="Technician Overload Warning (%)" hint="Alert when scheduled shift load reaches this %">
+                <input className="form-input" type="number" min="10" max="200" value={opSettings.techOverloadWarningPercent}
+                  onChange={e => setOpSettings(s => ({ ...s, techOverloadWarningPercent: e.target.value }))} />
+              </FormRow>
             </div>
           </SectionCard>
 
@@ -1153,14 +1258,14 @@ export default function SettingsPage() {
 
           <SectionCard title="API Access" subtitle="Build custom integrations against the Anchor Pro REST API" icon={<ExternalLink size={16} />}>
             <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--bg-hover)', border: '1px solid var(--border-subtle)', fontFamily: 'monospace', fontSize: 12, color: 'var(--accent-blue)', marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>https://anchorpro-production.up.railway.app/api</span>
+              <span>{typeof window !== 'undefined' ? `${window.location.origin}/api` : '/api'}</span>
               <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-                onClick={() => { navigator.clipboard.writeText('https://anchorpro-production.up.railway.app/api'); show('URL copied'); }}>
+                onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/api`); show('API endpoint URL copied'); }}>
                 <Copy size={13} />
               </button>
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
-              <button className="btn btn-secondary btn-sm" onClick={() => window.open('https://anchorpro-production.up.railway.app/swagger', '_blank')}
+              <button className="btn btn-secondary btn-sm" onClick={() => window.open('/swagger', '_blank')}
                 style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <ExternalLink size={12} /> View API Docs
               </button>
@@ -1199,7 +1304,7 @@ export default function SettingsPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <div>
                 <div style={{ fontSize: 32, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1, fontFamily: 'Barlow Condensed, sans-serif' }}>
-                  K {(subscriptionData?.plan?.priceMonthly || 0).toLocaleString()}
+                  {formatMoney(subscriptionData?.plan?.priceMonthly || 0, 0)}
                   <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 500 }}>/mo</span>
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--accent-blue)', marginTop: 6, fontWeight: 600 }}>
@@ -1362,7 +1467,7 @@ export default function SettingsPage() {
                 </div>
                 <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
                   <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'Barlow Condensed, sans-serif' }}>
-                    K {(plan.monthlyPrice ?? 0).toLocaleString()} <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>/ mo</span>
+                    {formatMoney(plan.monthlyPrice ?? 0, 0)} <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>/ mo</span>
                   </div>
                   <button className={`btn btn-sm ${active ? 'btn-secondary' : 'btn-primary'}`}
                     onClick={() => handleUpgrade(plan.id)} disabled={active || upgrading} style={{ minWidth: 90 }}>
@@ -1415,8 +1520,16 @@ export default function SettingsPage() {
               <input className="form-input" value={smtpForm.Smtp_User} onChange={e => setSmtpForm(f => ({ ...f, Smtp_User: e.target.value }))} placeholder="user@example.com" />
             </div>
             <div className="form-field">
-              <label className="form-label">Password</label>
-              <input className="form-input" type="password" value={smtpForm.Smtp_Pass} onChange={e => setSmtpForm(f => ({ ...f, Smtp_Pass: e.target.value }))} placeholder="••••••••" />
+              <label className="form-label">
+                Password {hasSmtpPass && <span className="badge badge-green" style={{ marginLeft: 6, fontSize: 10 }}>Stored</span>}
+              </label>
+              <input
+                className="form-input"
+                type="password"
+                value={smtpForm.Smtp_Pass}
+                onChange={e => setSmtpForm(f => ({ ...f, Smtp_Pass: e.target.value }))}
+                placeholder={hasSmtpPass ? 'Leave blank to keep stored password' : 'Enter SMTP password'}
+              />
             </div>
           </div>
           <div className="settings-grid-2" style={{ gap: 14 }}>

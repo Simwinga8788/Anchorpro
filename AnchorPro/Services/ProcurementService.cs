@@ -239,10 +239,17 @@ namespace AnchorPro.Services
                         }
                     }
 
-                    // Auto-Generate Vendor Bill
+                    // Auto-Generate Vendor Bill using tenant payment terms setting
                     var existingBill = await context.VendorBills.FirstOrDefaultAsync(b => b.PurchaseOrderId == po.Id);
                     if (existingBill == null)
                     {
+                        var termsRow = await context.SystemSettings
+                            .AsNoTracking()
+                            .FirstOrDefaultAsync(s => s.TenantId == po.TenantId && s.Key == "Fin.DefaultPaymentTermsDays");
+                        int paymentTermsDays = int.TryParse(termsRow?.Value, out var parsedTerms) && parsedTerms > 0
+                            ? parsedTerms
+                            : int.Parse(TenantSettingsDefaults.GetDefault("Fin.DefaultPaymentTermsDays", "30"));
+
                         var bill = new VendorBill
                         {
                             BillNumber = $"VB-PO-{po.Id}",
@@ -251,7 +258,7 @@ namespace AnchorPro.Services
                             TotalAmount = po.TotalAmount,
                             AmountPaid = 0,
                             BillDate = DateTime.UtcNow,
-                            DueDate = DateTime.UtcNow.AddDays(30),
+                            DueDate = DateTime.UtcNow.AddDays(paymentTermsDays),
                             Status = VendorBillStatus.Unpaid,
                             CreatedAt = DateTime.UtcNow,
                             CreatedBy = userId

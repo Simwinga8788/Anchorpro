@@ -1,29 +1,52 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import {
-  Users, Clock, CheckCircle, Briefcase, Search, ChevronDown, ChevronRight, Activity, RefreshCw, Wrench
+  Users, Clock, CheckCircle2, Search, ChevronDown, RefreshCw, Wrench,
+  PauseCircle, PlayCircle, Info, ExternalLink, ListChecks
 } from 'lucide-react';
-import { jobCardsApi, referenceDataApi, intelligenceApi } from '@/lib/api';
+import { jobCardsApi, jobTasksApi, referenceDataApi, intelligenceApi } from '@/lib/api';
 import ResponsiveTable from '@/components/ResponsiveTable';
 import { useDictionary } from '@/lib/DictionaryContext';
 
-// ─── Types ─────────────────────────────────────────────────────────────────────
+interface LabourTaskLog {
+  taskId: number;
+  jobCardId: number;
+  jobNumber: string;
+  jobDescription: string;
+  jobStatus: string;
+  equipmentId: number;
+  equipmentName: string;
+  fleetNumber?: string | null;
+  taskName: string;
+  taskStatus: string;
+  isCompleted: boolean;
+  technicianId?: string | null;
+  technicianName: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  plannedStartDate?: string | null;
+  estimatedDurationMinutes: number;
+  loggedDurationMinutes: number;
+  pauseCount: number;
+  pausedMinutes: number;
+  isCurrentlyPaused: boolean;
+  lastPausedAt?: string | null;
+  lastResumedAt?: string | null;
+  delayReason?: string | null;
+}
 
 interface Job {
   id: number;
   jobNumber: string;
   description: string;
   status: number;
-  priority: number;
   scheduledStartDate?: string | null;
-  scheduledEndDate?: string | null;
   actualStartDate?: string | null;
   actualEndDate?: string | null;
   assignedTechnician?: { id: string; firstName?: string; lastName?: string; userName: string } | null;
-  equipment?: { name: string };
-  jobType?: { name: string };
-  customer?: { name: string };
+  equipment?: { id: number; name: string; fleetNumber?: string };
   estimatedLaborHours?: number;
 }
 
@@ -34,129 +57,221 @@ interface Technician {
   userName: string;
 }
 
-interface TechRow {
+interface TechSummaryRow {
   id: string;
   name: string;
   jobs: Job[];
-  totalJobs: number;
-  completed: number;
-  inProgress: number;
-  scheduled: number;
-  estimatedHours: number;
-  utilPct: number;
+  tasks: LabourTaskLog[];
+  completedJobs: number;
+  inProgressJobs: number;
+  scheduledJobs: number;
+  loggedMinutes: number;
+  estimatedMinutes: number;
+  pausedMinutes: number;
+  activePausedCount: number;
+  utilPct: number | null;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function techName(t?: { firstName?: string; lastName?: string; userName: string } | null) {
+function techDisplayName(t?: { firstName?: string; lastName?: string; userName: string } | null) {
   if (!t) return 'Unassigned';
   return `${t.firstName ?? ''} ${t.lastName ?? ''}`.trim() || t.userName;
 }
 
-function hoursFromJob(job: Job): number {
-  if (job.estimatedLaborHours != null && job.estimatedLaborHours > 0) {
-    return job.estimatedLaborHours;
-  }
-  const start = job.actualStartDate ?? job.scheduledStartDate;
-  const end   = job.actualEndDate   ?? job.scheduledEndDate;
-  if (!start || !end) return 4; // default estimate
-  const diff = (new Date(end).getTime() - new Date(start).getTime()) / 3600000;
-  return Math.max(0, Math.round(diff * 10) / 10);
+function fmtMins(mins: number | null | undefined): string {
+  const m = Math.max(0, Math.round(mins || 0));
+  if (m === 0) return '0m';
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (h === 0) return `${r}m`;
+  if (r === 0) return `${h}h`;
+  return `${h}h ${r}m`;
 }
 
-const statusConfig: Record<number, { label: string; badge: string; dot: string }> = {
-  0: { label: 'Unscheduled', badge: 'badge-muted',  dot: 'muted'  },
-  1: { label: 'Scheduled',   badge: 'badge-amber',  dot: 'amber'  },
-  2: { label: 'In Progress', badge: 'badge-blue',   dot: 'blue'   },
-  3: { label: 'Completed',   badge: 'badge-green',  dot: 'green'  },
-  4: { label: 'Cancelled',   badge: 'badge-rose',   dot: 'rose'   },
-  5: { label: 'On Hold',     badge: 'badge-amber',  dot: 'amber'  },
-};
-
-const PERIOD_DAYS: Record<string, number> = {
-  '7d': 7, '30d': 30, '90d': 90,
-};
-
-// ─── Utilisation bar ─────────────────────────────────────────────────────────
-
-function UtilBar({ pct }: { pct: number }) {
-  const color = pct >= 80 ? 'var(--accent-emerald)' : pct >= 50 ? 'var(--accent-blue)' : 'var(--accent-amber)';
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <div style={{ flex: 1, height: 6, background: 'var(--bg-hover)', borderRadius: 3, overflow: 'hidden' }}>
-        <div style={{ width: `${Math.min(100, pct)}%`, height: '100%', background: color, borderRadius: 3, transition: 'width 0.4s' }} />
-      </div>
-      <span style={{ fontSize: 11, fontWeight: 700, color, minWidth: 32, textAlign: 'right' }}>{pct}%</span>
-    </div>
-  );
+function fmtDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-// ─── Expandable technician row ────────────────────────────────────────────────
+const JOB_STATUS_BADGE: Record<number, { label: string; cls: string }> = {
+  0: { label: 'Unscheduled', cls: 'badge-muted' },
+  1: { label: 'Scheduled',   cls: 'badge-amber' },
+  2: { label: 'In Progress', cls: 'badge-blue' },
+  3: { label: 'Completed',   cls: 'badge-green' },
+  4: { label: 'Cancelled',   cls: 'badge-rose' },
+  5: { label: 'On Hold',     cls: 'badge-amber' },
+};
 
-function TechRow({ row }: { row: TechRow }) {
+function taskStatusBadge(status: string, paused: boolean): { label: string; cls: string } {
+  if (paused) return { label: 'Paused', cls: 'badge-amber' };
+  const s = (status || '').toLowerCase();
+  if (s === 'completed') return { label: 'Completed', cls: 'badge-green' };
+  if (s === 'inprogress' || s === 'in progress') return { label: 'In Progress', cls: 'badge-blue' };
+  if (s === 'blocked') return { label: 'Blocked', cls: 'badge-rose' };
+  if (s === 'ready') return { label: 'Ready', cls: 'badge-blue' };
+  return { label: 'Pending', cls: 'badge-muted' };
+}
+
+const PERIOD_DAYS: Record<string, number> = { '7d': 7, '30d': 30, '90d': 90 };
+
+function TechExpandableRow({ row }: { row: TechSummaryRow }) {
   const [open, setOpen] = useState(false);
-  const { t } = useDictionary();
 
   return (
     <>
       <tr style={{ cursor: 'pointer' }} onClick={() => setOpen(o => !o)}>
         <td>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="avatar" style={{ width: 30, height: 30, fontSize: 12, flexShrink: 0 }}>
+            <div className="avatar" style={{ width: 30, height: 30, fontSize: 11.5 }}>
               {row.name[0]?.toUpperCase() ?? '?'}
             </div>
             <div>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{row.name}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{row.totalJobs} job{row.totalJobs !== 1 ? 's' : ''}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                {row.jobs.length} job{row.jobs.length !== 1 ? 's' : ''} · {row.tasks.length} task{row.tasks.length !== 1 ? 's' : ''}
+              </div>
             </div>
           </div>
         </td>
-        <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{row.totalJobs}</td>
-        <td><span className="badge badge-green">{row.completed}</span></td>
-        <td><span className="badge badge-blue">{row.inProgress}</span></td>
-        <td><span className="badge badge-amber">{row.scheduled}</span></td>
-        <td style={{ fontWeight: 700, color: 'var(--accent-blue)' }}>{row.estimatedHours}h</td>
-        <td style={{ minWidth: 140 }}><UtilBar pct={row.utilPct} /></td>
+        <td><span className="badge badge-green">{row.completedJobs}</span></td>
+        <td><span className="badge badge-blue">{row.inProgressJobs}</span></td>
+        <td><span className="badge badge-amber">{row.scheduledJobs}</span></td>
+        <td style={{ fontWeight: 700, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+          {fmtMins(row.loggedMinutes)}
+        </td>
+        <td style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+          {row.estimatedMinutes > 0 ? fmtMins(row.estimatedMinutes) : '—'}
+        </td>
+        <td style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {row.activePausedCount > 0 ? (
+            <span className="badge badge-amber">{row.activePausedCount} Paused ({fmtMins(row.pausedMinutes)})</span>
+          ) : row.pausedMinutes > 0 ? (
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{fmtMins(row.pausedMinutes)}</span>
+          ) : (
+            <span style={{ color: 'var(--text-muted)' }}>None</span>
+          )}
+        </td>
+        <td style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: 'var(--text-secondary)' }}>
+          {row.utilPct !== null ? `${row.utilPct}%` : '—'}
+        </td>
         <td>
-          <ChevronDown size={14} style={{ color: 'var(--text-muted)', transition: 'transform 0.2s', transform: open ? 'rotate(180deg)' : 'rotate(0deg)' }} />
+          <ChevronDown
+            size={14}
+            style={{
+              color: 'var(--text-muted)',
+              transition: 'transform 0.16s ease',
+              transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
+            }}
+          />
         </td>
       </tr>
-      {open && row.jobs.length > 0 && (
+
+      {open && (
         <tr>
-          <td colSpan={8} style={{ background: 'var(--bg-secondary)', padding: 0 }}>
-            <div style={{ padding: '12px 16px' }}>
-              <ResponsiveTable>
-            <table className="data-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 40 }}></th>
-                  <th>{t('Technician')}</th>
-                    <th style={{ textAlign: 'center' }}>{t('Jobs')}</th>
-                    <th>Status</th>
-                    <th>Scheduled Start</th>
-                    <th>Est. Hours</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {row.jobs.map(job => {
-                    const sc = statusConfig[job.status] ?? statusConfig[0];
-                    return (
-                      <tr key={job.id}>
-                        <td className="mono">{job.jobNumber}</td>
-                        <td style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.description}</td>
-                        <td style={{ color: 'var(--text-tertiary)' }}>{job.equipment?.name ?? '—'}</td>
-                        <td><span className={`badge ${sc.badge}`}><span className={`status-dot ${sc.dot}`} />{sc.label}</span></td>
-                        <td style={{ color: 'var(--text-tertiary)' }}>
-                          {job.scheduledStartDate ? new Date(job.scheduledStartDate).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : '—'}
-                        </td>
-                        <td style={{ fontWeight: 700, color: 'var(--accent-blue)' }}>{hoursFromJob(job)}h</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-</ResponsiveTable>
-            </div>
+          <td colSpan={9} style={{ background: 'var(--bg-secondary)', padding: 14 }}>
+            {row.tasks.length > 0 ? (
+              <div style={{ overflowX: 'auto' }}>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Assigned Workshop Tasks & Labour Logs ({row.tasks.length})
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Job Card</th>
+                      <th>Assigned Task</th>
+                      <th>Start Time</th>
+                      <th>End Time</th>
+                      <th>Paused / Resumed</th>
+                      <th>Logged / Est.</th>
+                      <th>Task Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {row.tasks.map((task) => {
+                      const sb = taskStatusBadge(task.taskStatus, task.isCurrentlyPaused);
+                      return (
+                        <tr key={task.taskId}>
+                          <td>
+                            <Link href={`/dashboard/jobs/${task.jobCardId}`} className="mono" style={{ fontWeight: 700, color: 'var(--accent-blue)', textDecoration: 'none' }}>
+                              #{task.jobNumber}
+                            </Link>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{task.equipmentName}</div>
+                          </td>
+                          <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{task.taskName}</td>
+                          <td style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{fmtDateTime(task.startTime)}</td>
+                          <td style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{fmtDateTime(task.endTime)}</td>
+                          <td style={{ fontSize: 12 }}>
+                            {task.pauseCount > 0 ? (
+                              <div>
+                                <span style={{ fontWeight: 600, color: task.isCurrentlyPaused ? '#B45309' : 'var(--text-secondary)' }}>
+                                  {task.pauseCount} pause{task.pauseCount !== 1 ? 's' : ''} ({fmtMins(task.pausedMinutes)})
+                                </span>
+                                {task.lastResumedAt && !task.isCurrentlyPaused && (
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Resumed {fmtDateTime(task.lastResumedAt)}</div>
+                                )}
+                              </div>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>—</span>
+                            )}
+                          </td>
+                          <td style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                            <strong>{fmtMins(task.loggedDurationMinutes)}</strong>
+                            <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                              {' '}/ {task.estimatedDurationMinutes > 0 ? fmtMins(task.estimatedDurationMinutes) : '—'}
+                            </span>
+                          </td>
+                          <td><span className={`badge ${sb.cls}`}>{sb.label}</span></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : row.jobs.length > 0 ? (
+              <div style={{ overflowX: 'auto' }}>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Assigned Job Cards ({row.jobs.length} — no task breakdown logged yet)
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Job Card</th>
+                      <th>Description</th>
+                      <th>Equipment</th>
+                      <th>Status</th>
+                      <th>Actual Start</th>
+                      <th>Est. Labour</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {row.jobs.map((job) => {
+                      const jb = JOB_STATUS_BADGE[job.status] ?? JOB_STATUS_BADGE[0];
+                      return (
+                        <tr key={job.id}>
+                          <td>
+                            <Link href={`/dashboard/jobs/${job.id}`} className="mono" style={{ fontWeight: 700, color: 'var(--accent-blue)', textDecoration: 'none' }}>
+                              #{job.jobNumber}
+                            </Link>
+                          </td>
+                          <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.description}</td>
+                          <td style={{ color: 'var(--text-secondary)' }}>{job.equipment?.name ?? '—'}</td>
+                          <td><span className={`badge ${jb.cls}`}>{jb.label}</span></td>
+                          <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{fmtDateTime(job.actualStartDate ?? job.scheduledStartDate)}</td>
+                          <td style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                            {job.estimatedLaborHours && job.estimatedLaborHours > 0 ? `${job.estimatedLaborHours}h` : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center', padding: '12px 0' }}>
+                No jobs or workshop tasks assigned in this period.
+              </div>
+            )}
           </td>
         </tr>
       )}
@@ -164,197 +279,375 @@ function TechRow({ row }: { row: TechRow }) {
   );
 }
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
-
-export default function TimeTrackingPage() {
-  const [jobs, setJobs]                 = useState<Job[]>([]);
-  const [technicians, setTechnicians]   = useState<Technician[]>([]);
-  const [utilData, setUtilData]         = useState<any[]>([]);
-  const [loading, setLoading]           = useState(true);
-  const [period, setPeriod]             = useState('30d');
-  const [search, setSearch]             = useState('');
+export default function LabourAndTimePage() {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [labourLogs, setLabourLogs] = useState<LabourTaskLog[]>([]);
+  const [technicians, setTechnicians] = useState<Technician[]>([]);
+  const [utilData, setUtilData] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [period, setPeriod] = useState('30d');
+  const [viewMode, setViewMode] = useState<'ledger' | 'technicians'>('ledger');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
   const { t } = useDictionary();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const days = PERIOD_DAYS[period] ?? 30;
-      const [j, t, u] = await Promise.all([
+      const [j, logs, techs, u] = await Promise.all([
         jobCardsApi.getAll(),
+        jobTasksApi.getLabourLog(days).catch(() => []),
         referenceDataApi.getTechnicians(),
         intelligenceApi.getTechnicianUtilization(days).catch(() => []),
       ]);
       setJobs(Array.isArray(j) ? j : []);
-      setTechnicians(Array.isArray(t) ? t : []);
+      setLabourLogs(Array.isArray(logs) ? logs : []);
+      setTechnicians(Array.isArray(techs) ? techs : []);
       setUtilData(Array.isArray(u) ? u : []);
-    } catch { /* silently degrade */ } finally {
+    } catch {
+      // keep existing state cleanly
+    } finally {
       setLoading(false);
     }
   }, [period]);
 
   useEffect(() => { load(); }, [load]);
 
-  // Build per-technician rows
-  const techRows: TechRow[] = technicians
-    .map(tech => {
-      const techJobs = jobs.filter(j => j.assignedTechnician?.id === tech.id);
-      const completed  = techJobs.filter(j => j.status === 3).length;
-      const inProgress = techJobs.filter(j => j.status === 2).length;
-      const scheduled  = techJobs.filter(j => j.status === 1).length;
-      const estimatedHours = techJobs.reduce((sum, j) => sum + hoursFromJob(j), 0);
+  const techRows: TechSummaryRow[] = useMemo(() => {
+    return technicians
+      .map((tech) => {
+        const name = techDisplayName(tech);
+        const techJobs = jobs.filter(j => j.assignedTechnician?.id === tech.id);
+        const techTasks = labourLogs.filter(l => l.technicianId === tech.id);
+        const loggedMinutes = techTasks.reduce((s, l) => s + (l.loggedDurationMinutes || 0), 0);
+        const taskEstMins = techTasks.reduce((s, l) => s + (l.estimatedDurationMinutes || 0), 0);
+        const jobEstMins = techJobs.reduce((s, j) => s + Math.round((j.estimatedLaborHours || 0) * 60), 0);
+        const estimatedMinutes = taskEstMins > 0 ? taskEstMins : jobEstMins;
+        const pausedMinutes = techTasks.reduce((s, l) => s + (l.pausedMinutes || 0), 0);
+        const activePausedCount = techTasks.filter(l => l.isCurrentlyPaused).length;
 
-      // utilisation from intelligence API if available
-      const utilRecord = utilData.find((u: any) =>
-        u.technicianId === tech.id ||
-        (u.technicianName && techName(tech).toLowerCase().includes(u.technicianName?.toLowerCase()))
+        const utilRecord = utilData.find((u: any) =>
+          u.technicianId === tech.id ||
+          (u.technicianName && name.toLowerCase().includes(String(u.technicianName).toLowerCase()))
+        );
+        const rawUtil = utilRecord?.utilizationPercent ?? utilRecord?.utilizationPercentage;
+        const utilPct = rawUtil !== undefined && rawUtil !== null ? Math.round(Number(rawUtil)) : null;
+
+        return {
+          id: tech.id,
+          name,
+          jobs: techJobs,
+          tasks: techTasks,
+          completedJobs: techJobs.filter(j => j.status === 3).length,
+          inProgressJobs: techJobs.filter(j => j.status === 2).length,
+          scheduledJobs: techJobs.filter(j => j.status === 1).length,
+          loggedMinutes,
+          estimatedMinutes,
+          pausedMinutes,
+          activePausedCount,
+          utilPct,
+        };
+      })
+      .filter(r => !search || r.name.toLowerCase().includes(search.toLowerCase()))
+      .sort((a, b) => b.loggedMinutes - a.loggedMinutes || b.jobs.length - a.jobs.length);
+  }, [technicians, jobs, labourLogs, utilData, search]);
+
+  const filteredLogs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return labourLogs.filter((l) => {
+      if (statusFilter === 'Paused' && !l.isCurrentlyPaused) return false;
+      if (statusFilter === 'InProgress' && (l.isCompleted || l.isCurrentlyPaused || l.taskStatus.toLowerCase() !== 'inprogress')) return false;
+      if (statusFilter === 'Completed' && !l.isCompleted) return false;
+      if (statusFilter === 'Pending' && (l.isCompleted || l.isCurrentlyPaused || l.taskStatus.toLowerCase() === 'inprogress')) return false;
+      if (!q) return true;
+      return (
+        l.technicianName.toLowerCase().includes(q) ||
+        l.jobNumber.toLowerCase().includes(q) ||
+        l.taskName.toLowerCase().includes(q) ||
+        l.equipmentName.toLowerCase().includes(q)
       );
-      const utilPct = utilRecord?.utilizationPercentage
-        ? Math.round(utilRecord.utilizationPercentage)
-        : techJobs.length > 0
-          ? Math.min(100, Math.round((completed / techJobs.length) * 100))
-          : 0;
+    });
+  }, [labourLogs, search, statusFilter]);
 
-      return {
-        id: tech.id,
-        name: techName(tech),
-        jobs: techJobs,
-        totalJobs: techJobs.length,
-        completed,
-        inProgress,
-        scheduled,
-        estimatedHours: Math.round(estimatedHours * 10) / 10,
-        utilPct,
-      };
-    })
-    .filter(r => {
-      if (!search) return true;
-      return r.name.toLowerCase().includes(search.toLowerCase());
-    })
-    .sort((a, b) => b.totalJobs - a.totalJobs);
-
-  // Unassigned jobs
-  const unassigned = jobs.filter(j => !j.assignedTechnician && j.status !== 3 && j.status !== 4);
-
-  // Summary KPIs
-  const totalAssigned   = jobs.filter(j => j.assignedTechnician).length;
-  const totalCompleted  = jobs.filter(j => j.status === 3).length;
-  const activeTechs     = techRows.filter(r => r.inProgress > 0).length;
-  const totalHours      = techRows.reduce((s, r) => s + r.estimatedHours, 0);
+  const totalLoggedMinutes = labourLogs.reduce((s, l) => s + (l.loggedDurationMinutes || 0), 0);
+  const totalPausedMinutes = labourLogs.reduce((s, l) => s + (l.pausedMinutes || 0), 0);
+  const activePausedTasks = labourLogs.filter(l => l.isCurrentlyPaused).length;
+  const completedTasksCount = labourLogs.filter(l => l.isCompleted).length;
+  const unassignedJobs = jobs.filter(j => !j.assignedTechnician && j.status !== 3 && j.status !== 4);
 
   return (
-    <div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary)', letterSpacing: -0.5, marginBottom: 4 }}>Time Tracking</h1>
-          <p style={{ fontSize: 13, color: 'var(--text-tertiary)' }}>{t('Technician')} workload and job hours derived from job card assignments</p>
+          <h1 className="page-title" style={{ margin: 0 }}>Labour & Time</h1>
+          <p className="page-subtitle" style={{ marginTop: 4 }}>
+            Supervisor visibility into {t('Technicians', 'technician').toLowerCase()} workshop labour hours logged against Job Cards and assigned tasks
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          {/* Period selector */}
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           {Object.keys(PERIOD_DAYS).map(p => (
             <button
               key={p}
-              className={`btn btn-sm ${period === p ? 'btn-primary' : 'btn-ghost'}`}
+              type="button"
+              className={`btn btn-sm ${period === p ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setPeriod(p)}
             >
               {p}
             </button>
           ))}
-          <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={load} disabled={loading}>
             <RefreshCw size={13} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} /> Refresh
           </button>
         </div>
       </div>
 
-      {/* KPI strip */}
-      <div className="stats-grid-4" style={{ marginBottom: 20 }}>
-        {[
-          { label: `Active ${t('Technicians')}`, value: loading ? '…' : activeTechs,   icon: <Users size={16} />,        color: 'var(--accent-blue)',    bg: 'linear-gradient(135deg,rgba(59,130,246,.15),rgba(59,130,246,.05))' },
-          { label: 'Assigned Jobs',      value: loading ? '…' : totalAssigned,  icon: <Wrench size={16} />,       color: 'var(--accent-violet)',   bg: 'linear-gradient(135deg,rgba(139,92,246,.15),rgba(139,92,246,.05))' },
-          { label: 'Jobs Completed',     value: loading ? '…' : totalCompleted, icon: <CheckCircle size={16} />, color: 'var(--accent-emerald)', bg: 'linear-gradient(135deg,rgba(16,185,129,.15),rgba(16,185,129,.05))' },
-          { label: 'Est. Total Hours',   value: loading ? '…' : `${totalHours}h`, icon: <Clock size={16} />,      color: 'var(--accent-amber)',   bg: 'linear-gradient(135deg,rgba(245,166,35,.15),rgba(245,166,35,.05))' },
-        ].map(kpi => (
-          <div key={kpi.label} style={{ background: kpi.bg, border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', padding: 20, display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-            <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: kpi.color, flexShrink: 0 }}>
-              {kpi.icon}
-            </div>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 4 }}>{kpi.label}</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: kpi.color, letterSpacing: -1 }}>{kpi.value}</div>
-            </div>
-          </div>
-        ))}
+      {/* Scope Clarification Callout */}
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+        padding: '10px 14px', borderRadius: 10, background: '#EFF6FF', border: '1px solid #BFDBFE',
+        color: '#1E3A8A', fontSize: 12.5,
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Info size={15} style={{ color: '#2563EB', flexShrink: 0 }} />
+          <span>
+            <strong>Workshop Labour Tracking:</strong> Shows technician labour time recorded directly on Job Card tasks (start, end, pause/resume intervals, and logged duration). Distinct from employee HR attendance and equipment operating hours.
+          </span>
+        </div>
+        <Link href="/dashboard/downtime" style={{ fontSize: 12, fontWeight: 600, color: '#1D4ED8', textDecoration: 'none', whiteSpace: 'nowrap' }}>
+          View Equipment Downtime →
+        </Link>
       </div>
 
-      {/* Technician table */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}>
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <div className="section-title">{t('Technician')} Workload</div>
-            <div className="section-sub">Click a row to see assigned jobs</div>
+      {/* KPI Strip */}
+      <div className="stats-grid-4">
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="stat-label">Logged Labour Duration</div>
+              <div className="stat-value" style={{ color: 'var(--accent-blue)' }}>
+                {loading ? '…' : fmtMins(totalLoggedMinutes)}
+              </div>
+              <div className="stat-change">{labourLogs.length} tracked workshop tasks</div>
+            </div>
+            <Clock size={18} style={{ color: 'var(--accent-blue)' }} />
           </div>
-          <div style={{ position: 'relative' }}>
-            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              className="input"
-              placeholder={`Search ${t('technician').toLowerCase()}...`}
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              style={{ paddingLeft: 30, height: 32, fontSize: 13, width: 180 }}
-            />
+        </div>
+
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="stat-label">Tasks Completed</div>
+              <div className="stat-value" style={{ color: 'var(--accent-emerald)' }}>
+                {loading ? '…' : completedTasksCount}
+              </div>
+              <div className="stat-change">of {labourLogs.length} tasks in period</div>
+            </div>
+            <CheckCircle2 size={18} style={{ color: 'var(--accent-emerald)' }} />
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="stat-label">Paused Work / Delays</div>
+              <div className="stat-value" style={{ color: activePausedTasks > 0 ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
+                {loading ? '…' : fmtMins(totalPausedMinutes)}
+              </div>
+              <div className="stat-change">
+                {activePausedTasks > 0 ? `${activePausedTasks} task(s) currently paused` : 'No active task pauses'}
+              </div>
+            </div>
+            <PauseCircle size={18} style={{ color: 'var(--accent-amber)' }} />
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="stat-label">Active {t('Technicians', 'Technicians')}</div>
+              <div className="stat-value">
+                {loading ? '…' : techRows.filter(r => r.inProgressJobs > 0 || r.tasks.some(tk => !tk.isCompleted)).length}
+              </div>
+              <div className="stat-change">{technicians.length} total · {unassignedJobs.length} unassigned jobs</div>
+            </div>
+            <Users size={18} style={{ color: 'var(--text-secondary)' }} />
+          </div>
+        </div>
+      </div>
+
+      {/* View Switcher + Filter Toolbar */}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{
+          padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+        }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${viewMode === 'ledger' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setViewMode('ledger')}
+            >
+              <ListChecks size={13} /> Task Labour Ledger ({labourLogs.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${viewMode === 'technicians' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setViewMode('technicians')}
+            >
+              <Users size={13} /> By Technician ({techRows.length})
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {viewMode === 'ledger' && (
+              <select
+                className="form-select"
+                style={{ width: 'auto', minHeight: 32, padding: '4px 10px', fontSize: 12.5 }}
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+              >
+                <option value="All">All Task Statuses</option>
+                <option value="InProgress">In Progress</option>
+                <option value="Paused">Paused</option>
+                <option value="Pending">Pending / Ready</option>
+                <option value="Completed">Completed</option>
+              </select>
+            )}
+            <div style={{ position: 'relative' }}>
+              <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <input
+                className="search-input"
+                placeholder="Search technician, job #, task..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                style={{ paddingLeft: 30, height: 32, fontSize: 12.5, width: 220 }}
+              />
+            </div>
           </div>
         </div>
 
         {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Loading…</div>
+          <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Loading workshop labour records…</div>
+        ) : viewMode === 'ledger' ? (
+          filteredLogs.length === 0 ? (
+            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+              No task labour logs match the selected period and filter. Labour entries appear automatically as technicians work on Job Card tasks.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <ResponsiveTable>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Technician</th>
+                      <th>Job Card & Asset</th>
+                      <th>Assigned Task</th>
+                      <th>Start Time</th>
+                      <th>End Time</th>
+                      <th>Paused / Resumed</th>
+                      <th>Logged Duration</th>
+                      <th>Task Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredLogs.map((entry) => {
+                      const sb = taskStatusBadge(entry.taskStatus, entry.isCurrentlyPaused);
+                      return (
+                        <tr key={entry.taskId}>
+                          <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{entry.technicianName}</td>
+                          <td>
+                            <Link href={`/dashboard/jobs/${entry.jobCardId}`} style={{ fontWeight: 700, color: 'var(--accent-blue)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              #{entry.jobNumber} <ExternalLink size={11} />
+                            </Link>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              {entry.fleetNumber ? `${entry.fleetNumber} · ` : ''}{entry.equipmentName}
+                            </div>
+                          </td>
+                          <td style={{ maxWidth: 220 }}>
+                            <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{entry.taskName}</div>
+                            {entry.delayReason && (
+                              <div style={{ fontSize: 11, color: '#B45309' }}>Delay: {entry.delayReason}</div>
+                            )}
+                          </td>
+                          <td style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{fmtDateTime(entry.startTime)}</td>
+                          <td style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{fmtDateTime(entry.endTime)}</td>
+                          <td style={{ fontSize: 12 }}>
+                            {entry.pauseCount > 0 ? (
+                              <div>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, color: entry.isCurrentlyPaused ? '#B45309' : 'var(--text-secondary)' }}>
+                                  {entry.isCurrentlyPaused ? <PauseCircle size={12} /> : <PlayCircle size={12} />}
+                                  {entry.pauseCount}× ({fmtMins(entry.pausedMinutes)})
+                                </span>
+                                {entry.lastResumedAt && !entry.isCurrentlyPaused && (
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Resumed {fmtDateTime(entry.lastResumedAt)}</div>
+                                )}
+                              </div>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>No pauses</span>
+                            )}
+                          </td>
+                          <td style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                            <strong style={{ color: 'var(--text-primary)' }}>{fmtMins(entry.loggedDurationMinutes)}</strong>
+                            {entry.estimatedDurationMinutes > 0 && (
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Est. {fmtMins(entry.estimatedDurationMinutes)}</div>
+                            )}
+                          </td>
+                          <td><span className={`badge ${sb.cls}`}>{sb.label}</span></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </ResponsiveTable>
+            </div>
+          )
         ) : techRows.length === 0 ? (
-          <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-            {search ? `No ${t('technicians').toLowerCase()} match your search` : `No ${t('technicians').toLowerCase()} found`}
+          <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+            No technicians found.
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <ResponsiveTable>
-<table className="data-table">
-              <thead>
-                <tr>
-                  <th>{t('Technician')}</th>
-                  <th>Total Jobs</th>
-                  <th>Completed</th>
-                  <th>In Progress</th>
-                  <th>Scheduled</th>
-                  <th>Est. Hours</th>
-                  <th style={{ minWidth: 160 }}>Utilisation</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {techRows.map(row => <TechRow key={row.id} row={row} />)}
-              </tbody>
-            </table>
-</ResponsiveTable>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Technician (click to inspect tasks)</th>
+                    <th>Completed Jobs</th>
+                    <th>In Progress</th>
+                    <th>Scheduled</th>
+                    <th>Logged Labour</th>
+                    <th>Est. Labour</th>
+                    <th>Paused Time</th>
+                    <th>Utilization</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {techRows.map(row => <TechExpandableRow key={row.id} row={row} />)}
+                </tbody>
+              </table>
+            </ResponsiveTable>
           </div>
         )}
       </div>
 
-      {/* Unassigned jobs */}
-      {unassigned.length > 0 && (
+      {/* Unassigned Backlog Jobs */}
+      {unassignedJobs.length > 0 && (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div>
-                <div className="section-title" style={{ color: 'var(--status-red)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Activity size={14} /> Unassigned
-                </div>
-                <div className="section-sub">{unassigned.length} job{unassigned.length !== 1 ? 's' : ''} without a {t('technician').toLowerCase()}</div>
-              </div>
+          <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>Unassigned Workshop Jobs ({unassignedJobs.length})</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Open job cards without a primary technician assigned for labour execution</div>
             </div>
+            <Link href="/dashboard/planning" className="btn btn-secondary btn-sm">Assign in Planner →</Link>
           </div>
           <div style={{ overflowX: 'auto' }}>
-            <ResponsiveTable>
-<table className="data-table">
+            <table className="data-table">
               <thead>
                 <tr>
-                  <th>Job #</th>
+                  <th>Job Card</th>
                   <th>Description</th>
                   <th>Equipment</th>
                   <th>Status</th>
@@ -362,23 +655,24 @@ export default function TimeTrackingPage() {
                 </tr>
               </thead>
               <tbody>
-                {unassigned.map(job => {
-                  const sc = statusConfig[job.status] ?? statusConfig[0];
+                {unassignedJobs.map(job => {
+                  const jb = JOB_STATUS_BADGE[job.status] ?? JOB_STATUS_BADGE[0];
                   return (
                     <tr key={job.id}>
-                      <td className="mono">{job.jobNumber}</td>
-                      <td style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.description}</td>
-                      <td style={{ color: 'var(--text-tertiary)' }}>{job.equipment?.name ?? '—'}</td>
-                      <td><span className={`badge ${sc.badge}`}><span className={`status-dot ${sc.dot}`} />{sc.label}</span></td>
-                      <td style={{ color: 'var(--text-tertiary)' }}>
-                        {job.scheduledStartDate ? new Date(job.scheduledStartDate).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}
+                      <td>
+                        <Link href={`/dashboard/jobs/${job.id}`} className="mono" style={{ fontWeight: 700, color: 'var(--accent-blue)', textDecoration: 'none' }}>
+                          #{job.jobNumber}
+                        </Link>
                       </td>
+                      <td style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.description}</td>
+                      <td style={{ color: 'var(--text-secondary)' }}>{job.equipment?.name ?? '—'}</td>
+                      <td><span className={`badge ${jb.cls}`}>{jb.label}</span></td>
+                      <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{fmtDateTime(job.scheduledStartDate)}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-</ResponsiveTable>
           </div>
         </div>
       )}

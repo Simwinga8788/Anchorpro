@@ -10,6 +10,7 @@ import SlideOver from '@/components/SlideOver';
 import ResponsiveTable from '@/components/ResponsiveTable';
 import { INVOICE_TYPE_MAP } from '@/components/CommercialFinanceWidgets';
 import { useToast } from '@/components/ui/ToastProvider';
+import { useDictionary } from '@/lib/DictionaryContext';
 import { parseApiError } from '@/lib/equipmentMeta';
 
 const statusMap: Record<number, { label: string; badge: string }> = {
@@ -20,6 +21,7 @@ const statusMap: Record<number, { label: string; badge: string }> = {
 
 export default function InvoicesPage() {
   const toast = useToast();
+  const { formatMoney } = useDictionary();
   const [invoices, setInvoices]     = useState<any[]>([]);
   const [snapshot, setSnapshot]     = useState<any>(null);
   const [loading, setLoading]       = useState(true);
@@ -290,9 +292,9 @@ export default function InvoicesPage() {
       {snapshot && (
         <div className="stats-grid-4" style={{ marginBottom: 20 }}>
           {[
-            { label: 'Revenue (MTD)', value: `K ${(snapshot.totalRevenueMTD ?? 0).toLocaleString()}`, color: 'var(--accent-emerald)', icon: <DollarSign size={16} /> },
-            { label: 'Collected (MTD)', value: `K ${(snapshot.totalCollectedMTD ?? 0).toLocaleString()}`, color: 'var(--accent-blue)', icon: <CreditCard size={16} /> },
-            { label: 'Outstanding Balance', value: `K ${(snapshot.totalOutstanding ?? 0).toLocaleString()}`, color: 'var(--accent-amber)', icon: <AlertTriangle size={16} /> },
+            { label: 'Revenue (MTD)', value: formatMoney(snapshot.totalRevenueMTD ?? 0), color: 'var(--accent-emerald)', icon: <DollarSign size={16} /> },
+            { label: 'Collected (MTD)', value: formatMoney(snapshot.totalCollectedMTD ?? 0), color: 'var(--accent-blue)', icon: <CreditCard size={16} /> },
+            { label: 'Outstanding Balance', value: formatMoney(snapshot.totalOutstanding ?? 0), color: 'var(--accent-amber)', icon: <AlertTriangle size={16} /> },
             { label: 'Unpaid Invoices', value: snapshot.unpaidInvoiceCount ?? 0, color: 'var(--accent-rose)', icon: <FileText size={16} /> },
           ].map(s => (
             <div key={s.label} className="stat-card">

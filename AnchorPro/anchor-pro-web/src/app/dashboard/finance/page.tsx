@@ -45,6 +45,7 @@ const invoiceStatusMap: Record<number, { label: string; badge: string }> = {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 let _activeCurrency = 'ZMW';
+let _activeTaxRate = 16;
 function fmt(n: number | undefined | null) {
   if (n === null || n === undefined) return `${_activeCurrency} 0.00`;
   return `${_activeCurrency} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -59,8 +60,9 @@ function isOverdue(dueDateStr: string | null | undefined) {
 type Tab = 'overview' | 'job-costing' | 'vendor-bills' | 'expenses' | 'ledger' | 'quotations' | 'invoices' | 'statements' | 'po-approvals';
 
 export default function FinancePage() {
-  const { currency } = useDictionary();
+  const { currency, defaultTaxRate } = useDictionary();
   _activeCurrency = currency;
+  _activeTaxRate = defaultTaxRate ?? 16;
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
 
@@ -850,7 +852,7 @@ function ExpensesTab({ usersMap }: { usersMap: Record<string, string> }) {
                 <input type="text" name="description" className="form-input" required maxLength={200} />
               </div>
               <div className="form-group" style={{ marginBottom: 20 }}>
-                <label className="form-label">Amount (ZMW)</label>
+                <label className="form-label">Amount ({_activeCurrency})</label>
                 <input type="number" name="amount" className="form-input" required step="0.01" />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -1244,12 +1246,12 @@ function QuotationsTab() {
             </select>
           </div>
           <div className="form-field">
-            <label className="form-label">Subtotal (ZMW)</label>
+            <label className="form-label">Subtotal ({_activeCurrency})</label>
             <input className="form-input" type="number" step="0.01" required value={createQuoteForm.subtotal} onChange={e => setCreateQuoteForm({ ...createQuoteForm, subtotal: e.target.value })} />
             {createQuoteForm.subtotal && (
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                VAT (16%): K {(parseFloat(createQuoteForm.subtotal || '0') * 0.16).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                {' '}→ Total: K {(parseFloat(createQuoteForm.subtotal || '0') * 1.16).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                VAT ({_activeTaxRate}%): {fmt(parseFloat(createQuoteForm.subtotal || '0') * (_activeTaxRate / 100))}
+                {' '}→ Total: {fmt(parseFloat(createQuoteForm.subtotal || '0') * (1 + _activeTaxRate / 100))}
               </div>
             )}
           </div>

@@ -12,11 +12,16 @@ namespace AnchorPro.Controllers
     {
         private readonly IFinancialService _financialService;
         private readonly IContractService _contractService;
+        private readonly ISettingsService _settingsService;
 
-        public FinancialController(IFinancialService financialService, IContractService contractService)
+        public FinancialController(
+            IFinancialService financialService,
+            IContractService contractService,
+            ISettingsService settingsService)
         {
             _financialService = financialService;
             _contractService = contractService;
+            _settingsService = settingsService;
         }
 
         // ── SNAPSHOT ──────────────────────────────────────────────────────────
@@ -114,15 +119,21 @@ namespace AnchorPro.Controllers
                 return BadRequest(new { message = "Contract has no MonthlyFee configured." });
 
             var now = DateTime.UtcNow;
+            var effSettings = await _settingsService.GetEffectiveTenantSettingsAsync();
+            var taxRate = AnchorPro.Services.TenantSettingsDefaults.GetDecimal(effSettings, "Fin.DefaultTaxRate");
+            var paymentTermsDays = Math.Max(1, AnchorPro.Services.TenantSettingsDefaults.GetInt(effSettings, "Fin.DefaultPaymentTermsDays"));
+            var invPrefix = effSettings.GetValueOrDefault("Org.InvoiceNumberPrefix", "INV").Trim();
+            if (string.IsNullOrEmpty(invPrefix)) invPrefix = "INV";
+
             var invoice = new Invoice
             {
-                InvoiceNumber = $"INV-C{contractId}-{now:yyyyMM}",
+                InvoiceNumber = $"{invPrefix}-C{contractId}-{now:yyyyMM}",
                 ContractId = contractId,
                 CustomerId = contract.CustomerId,
                 InvoiceDate = now,
-                DueDate = now.AddDays(30),
+                DueDate = now.AddDays(paymentTermsDays),
                 Subtotal = contract.MonthlyFee,
-                TaxRate = 16.00m,
+                TaxRate = taxRate,
                 Notes = $"Monthly retainer for {contract.Title} — {now:MMMM yyyy}",
                 CreatedAt = now,
                 CreatedBy = userId

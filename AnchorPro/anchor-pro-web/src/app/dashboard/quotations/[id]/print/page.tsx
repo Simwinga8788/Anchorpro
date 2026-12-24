@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { quotationsApi, tenantsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useDictionary } from '@/lib/DictionaryContext';
 
 export default function PrintManualQuotationPage() {
   const params = useParams();
@@ -13,6 +14,7 @@ export default function PrintManualQuotationPage() {
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
+  const { formatMoney, defaultTaxRate, workspaceName } = useDictionary();
 
   useEffect(() => {
     const loadData = async () => {
@@ -132,26 +134,34 @@ export default function PrintManualQuotationPage() {
         </div>
 
         {/* Totals */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '40px' }}>
-          <div style={{ width: '280px', fontSize: '13px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-              <span style={{ color: '#4b5563' }}>Subtotal</span>
-              <span style={{ fontWeight: 600 }}>K {quotation.subtotal ? quotation.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 }) : (quotation.totalAmount ? (quotation.totalAmount / 1.16).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00')}</span>
+        {(() => {
+          const effTaxRate = quotation.taxRate ?? defaultTaxRate ?? 16;
+          const totalVal = quotation.total ?? quotation.totalAmount ?? 0;
+          const subtotalVal = quotation.subtotal ?? (effTaxRate > 0 ? totalVal / (1 + effTaxRate / 100) : totalVal);
+          const taxVal = quotation.taxAmount ?? (totalVal - subtotalVal);
+          return (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '40px' }}>
+              <div style={{ width: '280px', fontSize: '13px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
+                  <span style={{ color: '#4b5563' }}>Subtotal</span>
+                  <span style={{ fontWeight: 600 }}>{formatMoney(subtotalVal)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
+                  <span style={{ color: '#4b5563' }}>VAT ({effTaxRate}%)</span>
+                  <span style={{ color: '#4b5563' }}>{formatMoney(taxVal)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '2px solid #e5e7eb', fontSize: '15px', fontWeight: 700, marginTop: '8px' }}>
+                  <span>Total Amount</span>
+                  <span style={{ color: '#2563eb' }}>{formatMoney(totalVal)}</span>
+                </div>
+              </div>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-              <span style={{ color: '#4b5563' }}>VAT (16%)</span>
-              <span style={{ color: '#4b5563' }}>K {quotation.taxAmount ? quotation.taxAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }) : (quotation.totalAmount ? (quotation.totalAmount - (quotation.totalAmount / 1.16)).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00')}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '2px solid #e5e7eb', fontSize: '15px', fontWeight: 700, marginTop: '8px' }}>
-              <span>Total Amount</span>
-              <span style={{ color: '#2563eb' }}>K {quotation.totalAmount ? quotation.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00'}</span>
-            </div>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Footer */}
         <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '20px', fontSize: '11px', color: '#6b7280', textAlign: 'center' }}>
-          <p style={{ margin: '0 0 5px 0', fontWeight: 600 }}>Thank you for considering Anchor Pro!</p>
+          <p style={{ margin: '0 0 5px 0', fontWeight: 600 }}>Thank you for considering {tenant?.name || workspaceName || 'our workshop'}!</p>
           <p style={{ margin: 0 }}>This quotation is valid until the expiry date shown above. Please sign and return to accept.</p>
         </div>
       </div>

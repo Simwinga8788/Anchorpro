@@ -232,6 +232,11 @@ namespace AnchorPro.Controllers
             }
 
             var now = DateTime.UtcNow;
+            var trialSetting = await _context.SystemSettings
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.TenantId == null && s.Key == "Platform.TrialDays");
+            int trialDays = int.TryParse(trialSetting?.Value, out var td) && td > 0 ? td : 14;
 
             var subscription = new TenantSubscription
             {
@@ -241,7 +246,7 @@ namespace AnchorPro.Controllers
                 IsTrial = req.IsTrial,
                 StartDate = now,
                 NextBillingDate = now.AddMonths(1),
-                TrialEndDate = req.IsTrial ? now.AddDays(30) : null,
+                TrialEndDate = req.IsTrial ? now.AddDays(trialDays) : null,
                 CreatedAt = now,
                 CreatedBy = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "API_User"
             };

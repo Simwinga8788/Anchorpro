@@ -24,6 +24,17 @@ namespace AnchorPro.Controllers
             return Ok(result);
         }
 
+        /// <summary>
+        /// GET /api/jobtasks/labour-log?days=30 — Task-level technician workshop labour log
+        /// including start/end times, paused/resumed intervals, logged duration, and task status.
+        /// </summary>
+        [HttpGet("labour-log")]
+        public async Task<ActionResult<List<LabourTimeEntryDto>>> GetLabourLog([FromQuery] int days = 30)
+        {
+            var result = await _taskService.GetLabourTimeLogsAsync(days);
+            return Ok(result);
+        }
+
         [HttpGet("{id}")]
         public async Task<ActionResult<JobTask>> GetById(int id)
         {

@@ -45,6 +45,19 @@ namespace AnchorPro.Services
                 .AsNoTracking()
                 .FirstOrDefaultAsync(t => t.Id == tenantId);
 
+            var tenantSettingRows = await context.SystemSettings
+                .AsNoTracking()
+                .Where(s => s.TenantId == tenantId)
+                .ToListAsync();
+            var effSettings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var def in TenantSettingsDefaults.OrganisationDefaults) effSettings[def.Key] = def.DefaultValue;
+            foreach (var row in tenantSettingRows) effSettings[row.Key] = row.Value;
+
+            var currencyCode = effSettings.GetValueOrDefault("Org.Currency", "ZMW");
+            var minMarginWarnPct = TenantSettingsDefaults.GetDecimal(effSettings, "Op.MinGrossMarginWarningPercent");
+            var costOverrunWarnRatio = TenantSettingsDefaults.GetDecimal(effSettings, "Op.CostOverrunWarningPercent") / 100m;
+            var techOverloadWarnPct = TenantSettingsDefaults.GetDecimal(effSettings, "Op.TechOverloadWarningPercent");
+
             var equipment = await context.Equipment
                 .AsNoTracking()
                 .Where(e => e.TenantId == tenantId && e.Status != EquipmentStatus.Decommissioned)
@@ -227,7 +240,7 @@ namespace AnchorPro.Services
                 });
             }
 
-            foreach (var tech in planning.Technicians.Where(t => t.IsOvercommitted || t.UtilizationPercent >= 85m))
+            foreach (var tech in planning.Technicians.Where(t => t.IsOvercommitted || t.UtilizationPercent >= techOverloadWarnPct))
             {
                 bool overloaded = tech.IsOvercommitted || tech.UtilizationPercent > 100m;
                 advisories.Add(new OperationalAdvisoryDto
@@ -301,7 +314,7 @@ namespace AnchorPro.Services
                     Category = "Fleet Reliability",
                     Severity = grp.Count() >= 3 ? "critical" : "high",
                     Title = $"Recurring Breakdowns: {eq?.FleetNumber ?? $"EQ-{grp.Key}"} — {eq?.Name ?? "Asset"}",
-                    Summary = $"Recorded {grp.Count()} breakdown/corrective jobs in the last {clampedDays} days (cumulative job cost K {totalAssetCost:N0}). Pattern indicates an unresolved systemic defect or overdue overhaul.",
+                    Summary = $"Recorded {grp.Count()} breakdown/corrective jobs in the last {clampedDays} days (cumulative job cost {currencyCode} {totalAssetCost:N0}). Pattern indicates an unresolved systemic defect or overdue overhaul.",
                     RecommendedAction = "Inspect component failure lineage in the Equipment 360° Dossier and consider scheduling a targeted root-cause overhaul or tightening PM intervals.",
                     MetricBadge = $"{grp.Count()} Breakdowns",
                     TargetRoute = $"/dashboard/assets/{grp.Key}",
@@ -383,8 +396,8 @@ namespace AnchorPro.Services
                 acceptedQuoteByJob.TryGetValue(job.Id, out var acceptedQ);
                 decimal quotedSubtotal = acceptedQ?.Subtotal ?? 0m;
 
-                // Flag cost overrun > 20% against quoted subtotal (or estimated labor baseline when available)
-                if (quotedSubtotal > 0m && job.TotalCost > quotedSubtotal * 0.90m)
+                // Flag cost overrun against configured tenant threshold (default 90% of quoted subtotal)
+                if (quotedSubtotal > 0m && job.TotalCost > quotedSubtotal * costOverrunWarnRatio)
                 {
                     var costRatioPct = Math.Round(job.TotalCost / quotedSubtotal * 100m, 1);
                     bool lossMaking = job.TotalCost > quotedSubtotal;
@@ -396,7 +409,7 @@ namespace AnchorPro.Services
                         Title = lossMaking
                             ? $"Cost Exceeds Quoted Value on Job #{job.JobNumber}"
                             : $"Tight Cost Variance on Job #{job.JobNumber}",
-                        Summary = $"Actual job cost (K {job.TotalCost:N0}) is {costRatioPct:N1}% of accepted quotation subtotal (K {quotedSubtotal:N0}) for {job.Equipment?.Name ?? "Asset"}.",
+                        Summary = $"Actual job cost ({currencyCode} {job.TotalCost:N0}) is {costRatioPct:N1}% of accepted quotation subtotal ({currencyCode} {quotedSubtotal:N0}) for {job.Equipment?.Name ?? "Asset"}.",
                         RecommendedAction = "Review labour hours, direct purchases, and parts issued in Job Costing; issue a variation/additional-work quotation if scope expanded.",
                         MetricBadge = $"{costRatioPct:N0}% of Quote",
                         TargetRoute = $"/dashboard/jobs/{job.Id}",
@@ -405,7 +418,7 @@ namespace AnchorPro.Services
                         EntityId = job.Id
                     });
                 }
-                else if (job.Status == JobStatus.Completed && job.InvoiceAmount > 0m && job.ProfitMarginPercent < 15m)
+                else if (job.Status == JobStatus.Completed && job.InvoiceAmount > 0m && job.ProfitMarginPercent < minMarginWarnPct)
                 {
                     advisories.Add(new OperationalAdvisoryDto
                     {
@@ -413,7 +426,7 @@ namespace AnchorPro.Services
                         Category = "Cost Variance",
                         Severity = job.ProfitMarginPercent < 0m ? "critical" : "medium",
                         Title = $"Low Gross Margin on Job #{job.JobNumber}",
-                        Summary = $"Completed job invoiced K {job.InvoiceAmount:N0} against K {job.TotalCost:N0} cost ({job.ProfitMarginPercent:N1}% margin, below 15% workshop benchmark).",
+                        Summary = $"Completed job invoiced {currencyCode} {job.InvoiceAmount:N0} against {currencyCode} {job.TotalCost:N0} cost ({job.ProfitMarginPercent:N1}% margin, below {minMarginWarnPct:N0}% configured threshold).",
                         RecommendedAction = "Audit labour productivity, rework overhead, and parts markup rules in the Finance Job Costing report.",
                         MetricBadge = $"{job.ProfitMarginPercent:N1}% Margin",
                         TargetRoute = "/dashboard/finance",
@@ -431,9 +444,9 @@ namespace AnchorPro.Services
                         Category = "Cost Variance",
                         Severity = "medium",
                         Title = $"Unbilled Completed Job #{job.JobNumber}",
-                        Summary = $"Job #{job.JobNumber} ({job.Equipment?.Name ?? "Asset"}) is Completed with K {job.TotalCost:N0} recorded workshop cost and no customer invoice issued.",
+                        Summary = $"Job #{job.JobNumber} ({job.Equipment?.Name ?? "Asset"}) is Completed with {currencyCode} {job.TotalCost:N0} recorded workshop cost and no customer invoice issued.",
                         RecommendedAction = "Verify whether this job is internal/warranty or generate the final customer invoice in Finance Hub.",
-                        MetricBadge = $"K {job.TotalCost:N0} Unbilled",
+                        MetricBadge = $"{currencyCode} {job.TotalCost:N0} Unbilled",
                         TargetRoute = "/dashboard/finance",
                         TargetLabel = "Billing Hub",
                         EntityType = "JobCard",
@@ -459,9 +472,9 @@ namespace AnchorPro.Services
                     Category = "Commercial",
                     Severity = overdueSum > 10000m ? "high" : "medium",
                     Title = $"{overdueInvoices.Count} Overdue Customer Invoice(s)",
-                    Summary = $"Total overdue accounts receivable stands at K {overdueSum:N2} across {overdueInvoices.Count} invoice(s). Largest exposure: {overdueInvoices[0].InvoiceNumber} ({overdueInvoices[0].Customer?.Name ?? "Customer"}, K {overdueInvoices[0].Balance:N2}).",
+                    Summary = $"Total overdue accounts receivable stands at {currencyCode} {overdueSum:N2} across {overdueInvoices.Count} invoice(s). Largest exposure: {overdueInvoices[0].InvoiceNumber} ({overdueInvoices[0].Customer?.Name ?? "Customer"}, {currencyCode} {overdueInvoices[0].Balance:N2}).",
                     RecommendedAction = "Follow up using Customer Account Statements in Finance Hub and verify commercial clearance before releasing new equipment.",
-                    MetricBadge = $"K {overdueSum:N0} Overdue",
+                    MetricBadge = $"{currencyCode} {overdueSum:N0} Overdue",
                     TargetRoute = "/dashboard/finance",
                     TargetLabel = "Receivables",
                     EntityType = "Invoice",
@@ -486,11 +499,11 @@ namespace AnchorPro.Services
                     Title = alreadyExpired
                         ? $"Expired Quotation #{q.QuotationNumber} ({q.Customer?.Name ?? "Customer"})"
                         : $"Quotation #{q.QuotationNumber} Expiring Soon",
-                    Summary = $"Quotation valued at K {q.Total:N2} (v{q.VersionNumber}, status: {q.Status}) {(alreadyExpired ? "expired on" : "expires on")} {q.ExpiryDate:dd MMM yyyy}.",
+                    Summary = $"Quotation valued at {currencyCode} {q.Total:N2} (v{q.VersionNumber}, status: {q.Status}) {(alreadyExpired ? "expired on" : "expires on")} {q.ExpiryDate:dd MMM yyyy}.",
                     RecommendedAction = alreadyExpired
                         ? "Create a revised quotation version if customer still intends to proceed, or archive/reject to keep pipeline clean."
                         : "Follow up with internal approvers or the customer before validity lapses.",
-                    MetricBadge = alreadyExpired ? "Expired" : $"K {q.Total:N0}",
+                    MetricBadge = alreadyExpired ? "Expired" : $"{currencyCode} {q.Total:N0}",
                     TargetRoute = "/dashboard/finance",
                     TargetLabel = "Quotations",
                     EntityType = "Quotation",
@@ -511,9 +524,9 @@ namespace AnchorPro.Services
                     Category = "Commercial",
                     Severity = "info",
                     Title = $"Accepted Quote #{q.QuotationNumber} Ready for Deposit / Progress Billing",
-                    Summary = $"Quotation #{q.QuotationNumber} (K {q.Total:N2}) for {q.Customer?.Name ?? "Customer"} is accepted for production with no deposit or progress invoice issued yet.",
+                    Summary = $"Quotation #{q.QuotationNumber} ({currencyCode} {q.Total:N2}) for {q.Customer?.Name ?? "Customer"} is accepted for production with no deposit or progress invoice issued yet.",
                     RecommendedAction = "Consider issuing a deposit invoice in Finance Hub → Quotations if required by customer payment terms.",
-                    MetricBadge = $"K {q.Total:N0} Accepted",
+                    MetricBadge = $"{currencyCode} {q.Total:N0} Accepted",
                     TargetRoute = "/dashboard/finance",
                     TargetLabel = "Issue Deposit",
                     EntityType = "Quotation",
@@ -530,6 +543,7 @@ namespace AnchorPro.Services
             // ═══════════════════════════════════════════════════════════════════════════
             var brief = BuildExecutiveManagementBrief(
                 tenant?.Name ?? "Workshop Organization",
+                currencyCode,
                 clampedDays,
                 utcNow,
                 equipment,
@@ -820,6 +834,7 @@ namespace AnchorPro.Services
 
         private ExecutiveManagementBriefDto BuildExecutiveManagementBrief(
             string tenantName,
+            string currencyCode,
             int windowDays,
             DateTime utcNow,
             List<Equipment> equipment,
@@ -879,8 +894,8 @@ namespace AnchorPro.Services
                 {
                     QuestionNumber = 4,
                     Question = "How much is that work costing and generating?",
-                    HeadlineMetric = $"K {netInvoiced:N0} Net Billed · K {cashCollected:N0} Collected",
-                    Answer = $"Net invoiced revenue is K {netInvoiced:N2} with K {cashCollected:N2} collected and K {openReceivables:N2} open receivables. Commercial pipeline holds K {acceptedQuotesVal:N0} accepted quotes and K {openPipelineVal:N0} pending approval/customer quotes; completed period margin averages {periodMargin:N1}%.",
+                    HeadlineMetric = $"{currencyCode} {netInvoiced:N0} Net Billed · {currencyCode} {cashCollected:N0} Collected",
+                    Answer = $"Net invoiced revenue is {currencyCode} {netInvoiced:N2} with {currencyCode} {cashCollected:N2} collected and {currencyCode} {openReceivables:N2} open receivables. Commercial pipeline holds {currencyCode} {acceptedQuotesVal:N0} accepted quotes and {currencyCode} {openPipelineVal:N0} pending approval/customer quotes; completed period margin averages {periodMargin:N1}%.",
                     Tone = openReceivables > netInvoiced * 0.6m && netInvoiced > 0 ? "warn" : "good"
                 },
                 new()

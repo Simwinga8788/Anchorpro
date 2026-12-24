@@ -8,6 +8,7 @@ import {
   ArrowRight, Layers, BarChart3, AlertCircle, Info
 } from 'lucide-react';
 import { intelligenceApi } from '@/lib/api';
+import { useDictionary } from '@/lib/DictionaryContext';
 
 function ProgressBar({ value, color = 'var(--accent-blue)' }: { value: number; color?: string }) {
   return (
@@ -51,6 +52,7 @@ const CATEGORIES = [
 ];
 
 export default function IntelligencePage() {
+  const { formatMoney } = useDictionary();
   const [days, setDays] = useState(30);
   const [activeTab, setActiveTab] = useState<'advisories' | 'forecasts' | 'schedule' | 'analytics'>('advisories');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -246,7 +248,7 @@ export default function IntelligencePage() {
                 {loading ? '…' : `${avgMargin.toFixed(1)}%`}
               </div>
               <div className="stat-change">
-                K {totalRevenue.toLocaleString()} rev · {avgUtil.toFixed(0)}% avg util
+                {formatMoney(totalRevenue, 0)} rev · {avgUtil.toFixed(0)}% avg util
               </div>
             </div>
             <TrendingUp size={20} style={{ color: 'var(--accent-emerald)' }} />
@@ -655,7 +657,7 @@ export default function IntelligencePage() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}>
                         <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{c.customerName}</span>
                         <span style={{ fontWeight: 700, color: '#047857', fontVariantNumeric: 'tabular-nums' }}>
-                          K {(c.totalRevenue ?? 0).toLocaleString()} ({c.jobCount} jobs)
+                          {formatMoney(c.totalRevenue ?? 0, 0)} ({c.jobCount} jobs)
                         </span>
                       </div>
                       <ProgressBar value={((c.totalRevenue ?? 0) / maxRev) * 100} color="#059669" />
@@ -689,7 +691,7 @@ export default function IntelligencePage() {
                         </Link>
                         <div style={{ textAlign: 'right' }}>
                           <span style={{ fontSize: 13, fontWeight: 700, color: i === 0 ? '#B91C1C' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                            K {(a.totalMaintenanceCost || 0).toLocaleString()}
+                            {formatMoney(a.totalMaintenanceCost || 0, 0)}
                           </span>
                           <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
                             {a.failureCount ?? 0} failures · MTTR {(a.mttr ?? a.mTTR ?? 0).toFixed(1)}h

@@ -1,5 +1,6 @@
 using AnchorPro.Data;
 using AnchorPro.Data.Entities;
+using AnchorPro.Services;
 using AnchorPro.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -10,7 +11,8 @@ namespace AnchorPro.Controllers
 {
     /// <summary>
     /// Tenant and global system settings management.
-    /// Tenant-level endpoints require Admin role; Global endpoints require PlatformOwner role.
+    /// Secrets (SMTP passwords, webhook secrets, tokens) are NEVER exposed in GET responses.
+    /// All mutations are validated and recorded in SystemAuditLogs.
     /// </summary>
     [Route("api/settings")]
     [ApiController]
@@ -31,40 +33,102 @@ namespace AnchorPro.Controllers
             _userManager = userManager;
         }
 
+        private string CurrentUserId()
+            => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "API_User";
+
         // ── TENANT SETTINGS ───────────────────────────────────────────────────
 
         /// <summary>
-        /// GET /api/settings — All settings for the current tenant.
+        /// GET /api/settings — All settings for the current tenant (secrets strictly masked).
         /// </summary>
         [HttpGet]
-        public async Task<ActionResult<List<SystemSetting>>> GetAll()
-            => Ok(await _settingsService.GetAllSettingsAsync());
+        public async Task<ActionResult<List<SettingItemDto>>> GetAll()
+            => Ok(await _settingsService.GetSafeTenantSettingsAsync());
 
         /// <summary>
-        /// GET /api/settings/{key} — Get a single setting by key.
-        /// Example keys: "Notify.JobCompletion", "Invoice.DefaultTaxRate"
+        /// GET /api/settings/org-profile — Current organisation profile (branding, logo, contact)
+        /// combined with effective non-secret business defaults for any authenticated tenant user.
         /// </summary>
-        [HttpGet("{key}")]
-        public async Task<ActionResult<string>> GetByKey(string key)
+        [HttpGet("org-profile")]
+        public async Task<ActionResult> GetOrgProfile()
         {
-            var value = await _settingsService.GetSettingAsync(key);
-            return Ok(new { key, value });
+            var user = await _userManager.GetUserAsync(User);
+            Tenant? tenant = null;
+            if (user?.TenantId != null)
+            {
+                _context.IgnoreTenantFilter = true;
+                tenant = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == user.TenantId.Value);
+            }
+
+            var effective = await _settingsService.GetEffectiveTenantSettingsAsync(user?.TenantId);
+            var safeMap = effective
+                .Where(kv => !TenantSettingsDefaults.IsSecretKey(kv.Key))
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+
+            return Ok(new
+            {
+                tenantId = tenant?.Id ?? user?.TenantId,
+                name = !string.IsNullOrWhiteSpace(tenant?.Name)
+                    ? tenant.Name
+                    : (safeMap.TryGetValue("Org.Name", out var n) && !string.IsNullOrWhiteSpace(n) ? n : "Anchor Pro"),
+                logoUrl = tenant?.LogoUrl ?? string.Empty,
+                address = tenant?.Address ?? string.Empty,
+                contactEmail = tenant?.ContactEmail ?? string.Empty,
+                contactPhone = tenant?.ContactPhone ?? string.Empty,
+                currency = safeMap.GetValueOrDefault("Org.Currency", "ZMW"),
+                defaultTaxRate = TenantSettingsDefaults.GetDecimal(safeMap, "Fin.DefaultTaxRate"),
+                defaultPaymentTermsDays = TenantSettingsDefaults.GetInt(safeMap, "Fin.DefaultPaymentTermsDays"),
+                paymentTermsLabel = safeMap.GetValueOrDefault("Fin.PaymentTermsLabel", "Net 30"),
+                bankTransferInstructions = safeMap.GetValueOrDefault("Fin.BankTransferInstructions", ""),
+                defaultQuoteValidityDays = TenantSettingsDefaults.GetInt(safeMap, "Fin.DefaultQuoteValidityDays"),
+                defaultLaborBillingRate = TenantSettingsDefaults.GetDecimal(safeMap, "Fin.DefaultLaborBillingRate"),
+                defaultPartsMarkupPercent = TenantSettingsDefaults.GetDecimal(safeMap, "Fin.DefaultPartsMarkupPercent"),
+                defaultLaborMarkupPercent = TenantSettingsDefaults.GetDecimal(safeMap, "Fin.DefaultLaborMarkupPercent"),
+                defaultEquipmentBurdenRate = TenantSettingsDefaults.GetDecimal(safeMap, "Fin.DefaultEquipmentBurdenRate"),
+                autoInvoiceOnQuoteAccept = TenantSettingsDefaults.GetBool(safeMap, "Fin.AutoInvoiceOnQuoteAccept"),
+                timezone = safeMap.GetValueOrDefault("Op.Timezone", "Africa/Lusaka"),
+                dateFormat = safeMap.GetValueOrDefault("Op.DateFormat", "DD/MM/YYYY"),
+            });
         }
 
         /// <summary>
-        /// PUT /api/settings/{key} — Create or update a tenant-level setting.
-        /// Body: { "value": "true", "description": "Send email when job completes", "group": "Notifications" }
+        /// GET /api/settings/{key} — Get a single setting by key (secrets strictly masked).
+        /// </summary>
+        [HttpGet("{key}")]
+        public async Task<ActionResult> GetByKey(string key)
+        {
+            var raw = await _settingsService.GetSettingAsync(key);
+            var isSecret = TenantSettingsDefaults.IsSecretKey(key);
+            return Ok(new
+            {
+                key,
+                value = isSecret ? string.Empty : raw,
+                isSecret,
+                hasValue = !string.IsNullOrEmpty(raw)
+            });
+        }
+
+        /// <summary>
+        /// PUT /api/settings/{key} — Validate, persist, and audit a tenant-level setting.
         /// </summary>
         [HttpPut("{key}")]
         [Authorize(Roles = "Admin,PlatformOwner")]
         public async Task<ActionResult> Upsert(string key, [FromBody] UpsertSettingRequest req)
         {
-            await _settingsService.SetSettingAsync(key, req.Value, req.Description, req.Group);
-            return NoContent();
+            try
+            {
+                await _settingsService.SetSettingAsync(key, req.Value, req.Description, req.Group, CurrentUserId());
+                return NoContent();
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         /// <summary>
-        /// PUT /api/settings/my-tenant — Update current tenant's profile (e.g. Logo, Name).
+        /// PUT /api/settings/my-tenant — Update current tenant's profile (Logo, Name, Address, Contact)
+        /// and keep Org.Name setting synchronized.
         /// </summary>
         [HttpPut("my-tenant")]
         [Authorize(Roles = "Admin")]
@@ -72,13 +136,15 @@ namespace AnchorPro.Controllers
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null || !user.TenantId.HasValue) return Unauthorized();
+            if (string.IsNullOrWhiteSpace(req.Name))
+                return BadRequest(new { message = "Organisation name is required." });
 
-            // We must find the tenant without tenant filters because Tenant entity itself isn't scoped to itself in a way that context filters
             _context.IgnoreTenantFilter = true;
             var tenant = await _context.Tenants.FindAsync(user.TenantId.Value);
             if (tenant == null) return NotFound();
 
-            tenant.Name = req.Name;
+            var prevName = tenant.Name;
+            tenant.Name = req.Name.Trim();
             tenant.LogoUrl = req.LogoUrl;
             tenant.Address = req.Address;
             tenant.ContactEmail = req.ContactEmail;
@@ -86,41 +152,68 @@ namespace AnchorPro.Controllers
             tenant.UpdatedAt = DateTime.UtcNow;
             tenant.UpdatedBy = user.Id;
 
+            _context.SystemAuditLogs.Add(new SystemAuditLog
+            {
+                TenantId = tenant.Id,
+                Action = "OrganisationProfileUpdated",
+                Module = "Org",
+                ChangedBy = user.Id,
+                OldValue = prevName,
+                NewValue = tenant.Name,
+                Timestamp = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
+                CreatedBy = user.Id
+            });
+
             await _context.SaveChangesAsync();
+            await _settingsService.SetSettingAsync("Org.Name", tenant.Name, "Organisation display name", "Org", user.Id);
             return Ok(tenant);
         }
 
         // ── GLOBAL / PLATFORM SETTINGS ────────────────────────────────────────
 
         /// <summary>
-        /// GET /api/settings/global — All platform-level settings (PlatformOwner only).
+        /// GET /api/settings/global — All platform-level settings (PlatformOwner only, secrets masked).
         /// </summary>
         [HttpGet("global")]
         [Authorize(Policy = "PlatformOwner")]
-        public async Task<ActionResult<List<SystemSetting>>> GetGlobal()
-            => Ok(await _settingsService.GetGlobalSettingsAsync());
+        public async Task<ActionResult<List<SettingItemDto>>> GetGlobal()
+            => Ok(await _settingsService.GetSafeGlobalSettingsAsync());
 
         /// <summary>
-        /// GET /api/settings/global/{key}
+        /// GET /api/settings/global/{key} — PlatformOwner only, secrets masked.
         /// </summary>
         [HttpGet("global/{key}")]
         [Authorize(Policy = "PlatformOwner")]
-        public async Task<ActionResult<string>> GetGlobalByKey(string key)
+        public async Task<ActionResult> GetGlobalByKey(string key)
         {
-            var value = await _settingsService.GetGlobalSettingAsync(key);
-            return Ok(new { key, value });
+            var raw = await _settingsService.GetGlobalSettingAsync(key);
+            var isSecret = TenantSettingsDefaults.IsSecretKey(key);
+            return Ok(new
+            {
+                key,
+                value = isSecret ? string.Empty : raw,
+                isSecret,
+                hasValue = !string.IsNullOrEmpty(raw)
+            });
         }
 
         /// <summary>
-        /// PUT /api/settings/global/{key} — Create or update a platform-level setting (PlatformOwner only).
-        /// Body: { "value": "...", "description": "...", "group": "Platform" }
+        /// PUT /api/settings/global/{key} — Validate, persist, and audit a platform-level setting.
         /// </summary>
         [HttpPut("global/{key}")]
         [Authorize(Policy = "PlatformOwner")]
         public async Task<ActionResult> UpsertGlobal(string key, [FromBody] UpsertSettingRequest req)
         {
-            await _settingsService.SetGlobalSettingAsync(key, req.Value);
-            return NoContent();
+            try
+            {
+                await _settingsService.SetGlobalSettingAsync(key, req.Value, req.Description, req.Group, CurrentUserId());
+                return NoContent();
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
     }
 

@@ -433,8 +433,9 @@ export const jobCardsApi = {
 
 // ─── Job Tasks API ── /api/jobtasks ────────────────────────────────────────────
 export const jobTasksApi = {
-  getByJob:  (jobId: number)         => apiFetch<any[]>(`/api/jobtasks/job/${jobId}`),
-  getById:   (id: number)            => apiFetch<any>(`/api/jobtasks/${id}`),
+  getByJob:    (jobId: number)         => apiFetch<any[]>(`/api/jobtasks/job/${jobId}`),
+  getLabourLog:(days = 30)             => apiFetch<any[]>(`/api/jobtasks/labour-log?days=${days}`),
+  getById:     (id: number)            => apiFetch<any>(`/api/jobtasks/${id}`),
   create:    (data: any)             => apiPost<any>('/api/jobtasks', data),
   update:    (id: number, data: any) => apiPut<any>(`/api/jobtasks/${id}`, data),
   complete:  (id: number, isCompleted: boolean) => apiPost<any>(`/api/jobtasks/${id}/complete?isCompleted=${isCompleted}`, {}),
@@ -611,14 +612,16 @@ export const reportingApi = {
 
 // ─── Settings API ── /api/settings ─────────────────────────────────────────────
 export const settingsApi = {
-  getAll:      ()                                      => apiFetch<any[]>('/api/settings'),
-  getByKey:    (key: string)                           => apiFetch<any>(`/api/settings/${key}`),
-  upsert:      (key: string, value: string, description?: string, group?: string) =>
+  getAll:        ()                                      => apiFetch<any[]>('/api/settings'),
+  getOrgProfile: ()                                      => apiFetch<any>('/api/settings/org-profile'),
+  getByKey:      (key: string)                           => apiFetch<any>(`/api/settings/${key}`),
+  upsert:        (key: string, value: string, description?: string, group?: string) =>
     apiPut<any>(`/api/settings/${key}`, { value, description, group }),
-  getGlobal:   ()                                      => apiFetch<any[]>('/api/settings/global'),
-  getGlobalByKey:(key: string)                         => apiFetch<any>(`/api/settings/global/${key}`),
-  upsertGlobal:(key: string, value: string)            => apiPut<any>(`/api/settings/global/${key}`, { value }),
-  updateMyTenant:(data: any)                           => apiPut<any>('/api/settings/my-tenant', data),
+  getGlobal:     ()                                      => apiFetch<any[]>('/api/settings/global'),
+  getGlobalByKey:(key: string)                           => apiFetch<any>(`/api/settings/global/${key}`),
+  upsertGlobal:  (key: string, value: string, description?: string, group?: string) =>
+    apiPut<any>(`/api/settings/global/${key}`, { value, description, group }),
+  updateMyTenant:(data: any)                             => apiPut<any>('/api/settings/my-tenant', data),
 };
 
 // ─── Subscriptions API ── /api/subscriptions ───────────────────────────────────
