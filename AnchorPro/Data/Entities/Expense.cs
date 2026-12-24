@@ -22,6 +22,15 @@ namespace AnchorPro.Data.Entities
         public int? JobCardId { get; set; }
         public JobCard? JobCard { get; set; }
 
+        // Phase 7: Direct 100% project attribution (mutually exclusive with JobCardId and split ProjectAllocations)
+        public int? ProjectId { get; set; }
+        public Project? Project { get; set; }
+
+        public int? WorkPackageId { get; set; }
+        public WorkPackage? WorkPackage { get; set; }
+
+        public ICollection<ProjectCostAllocation> ProjectAllocations { get; set; } = new List<ProjectCostAllocation>();
+
         [MaxLength(100)]
         public string? RecordedBy { get; set; }
     }

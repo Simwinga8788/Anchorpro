@@ -216,9 +216,9 @@ namespace AnchorPro.Services
                 await context.SaveChangesAsync();
 
                 // Carry approved commercial value to the JobCard and authorize production planning
-                if (quote.JobCardId > 0)
+                if (quote.JobCardId.HasValue && quote.JobCardId.Value > 0)
                 {
-                    var job = await context.JobCards.FindAsync(quote.JobCardId);
+                    var job = await context.JobCards.FindAsync(quote.JobCardId.Value);
                     if (job != null)
                     {
                         job.InvoiceAmount = quote.Subtotal;
@@ -241,7 +241,7 @@ namespace AnchorPro.Services
 
                     if (string.Equals(autoInvoiceSetting, "true", StringComparison.OrdinalIgnoreCase))
                     {
-                        await _financialService.CreateInvoiceFromJobAsync(quote.JobCardId, userId);
+                        await _financialService.CreateInvoiceFromJobAsync(quote.JobCardId.Value, userId);
                     }
                 }
             }

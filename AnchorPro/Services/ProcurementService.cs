@@ -93,7 +93,23 @@ namespace AnchorPro.Services
         public async Task<PurchaseOrder> CreatePurchaseOrderAsync(PurchaseOrder po, List<PurchaseOrderItem> items, string userId)
         {
             using var context = _factory.CreateDbContext();
-            
+
+            // Phase 7: Auto-hydrate ProjectId from WorkPackageId or JobCardId
+            if (po.WorkPackageId.HasValue && !po.ProjectId.HasValue)
+            {
+                var wp = await context.WorkPackages.AsNoTracking().FirstOrDefaultAsync(w => w.Id == po.WorkPackageId.Value);
+                if (wp != null) po.ProjectId = wp.ProjectId;
+            }
+            if (po.JobCardId.HasValue && !po.ProjectId.HasValue)
+            {
+                var jc = await context.JobCards.AsNoTracking().FirstOrDefaultAsync(j => j.Id == po.JobCardId.Value);
+                if (jc?.ProjectId != null)
+                {
+                    po.ProjectId = jc.ProjectId;
+                    po.WorkPackageId ??= jc.WorkPackageId;
+                }
+            }
+
             po.PoNumber = $"PO-{DateTime.UtcNow:yyyyMM}-{context.PurchaseOrders.Count() + 1:D4}";
             po.CreatedAt = DateTime.UtcNow;
             po.CreatedBy = userId;
@@ -101,6 +117,13 @@ namespace AnchorPro.Services
             decimal totalAmount = 0;
             foreach (var item in items)
             {
+                if (item.WorkPackageId.HasValue && !item.ProjectId.HasValue)
+                {
+                    var itemWp = await context.WorkPackages.AsNoTracking().FirstOrDefaultAsync(w => w.Id == item.WorkPackageId.Value);
+                    if (itemWp != null) item.ProjectId = itemWp.ProjectId;
+                }
+                item.ProjectId ??= po.ProjectId;
+                item.WorkPackageId ??= po.WorkPackageId;
                 item.LineTotal = item.QuantityOrdered * item.UnitCost;
                 item.CreatedAt = DateTime.UtcNow;
                 item.CreatedBy = userId;
@@ -204,42 +227,62 @@ namespace AnchorPro.Services
                     }
                 }
 
-                // Update PO status
-                if (po.Items.All(i => i.QuantityReceived >= i.QuantityOrdered))
+                // Update PO status first so partial & full receipts are reflected accurately
+                bool isFullyReceived = po.Items.All(i => i.QuantityReceived >= i.QuantityOrdered);
+                bool hasAnyReceived = po.Items.Any(i => i.QuantityReceived > 0);
+
+                if (isFullyReceived)
                 {
                     po.Status = PurchaseOrderStatus.Received;
                     po.ReceivedDate = DateTime.UtcNow;
+                }
+                else if (hasAnyReceived)
+                {
+                    po.Status = PurchaseOrderStatus.PartiallyReceived;
+                }
 
-                    // If linked to a JobCard, update the JobCard's SubcontractorCost
-                    if (po.JobCardId.HasValue)
+                // Save updated item quantities and PO status before recalculating job totals
+                await context.SaveChangesAsync();
+
+                // Phase 7: Recalculate JobCard direct/subcontracting costs on BOTH PartiallyReceived and Received POs
+                if (po.JobCardId.HasValue && (po.Status == PurchaseOrderStatus.PartiallyReceived || po.Status == PurchaseOrderStatus.Received))
+                {
+                    var linkedJob = await context.JobCards.FirstOrDefaultAsync(j => j.Id == po.JobCardId.Value);
+                    if (linkedJob != null)
                     {
-                        var linkedJob = await context.JobCards.FirstOrDefaultAsync(j => j.Id == po.JobCardId.Value);
-                        if (linkedJob != null)
+                        var jobPoItems = await context.PurchaseOrderItems
+                            .Include(i => i.PurchaseOrder)
+                            .Where(i => i.PurchaseOrder != null
+                                     && i.PurchaseOrder.JobCardId == linkedJob.Id
+                                     && (i.PurchaseOrder.Status == PurchaseOrderStatus.PartiallyReceived || i.PurchaseOrder.Status == PurchaseOrderStatus.Received))
+                            .AsNoTracking()
+                            .ToListAsync();
+
+                        linkedJob.DirectPurchaseCost = Math.Round(jobPoItems
+                            .Where(i => i.PurchaseOrder!.PoType == PurchaseOrderType.DirectPurchase)
+                            .Sum(i => i.QuantityReceived * i.UnitCost), 2);
+
+                        linkedJob.SubcontractingCost = Math.Round(jobPoItems
+                            .Where(i => i.PurchaseOrder!.PoType == PurchaseOrderType.Subcontracting)
+                            .Sum(i => i.QuantityReceived * i.UnitCost), 2);
+
+                        var jobLinkedExpenses = await context.Expenses
+                            .Where(e => e.JobCardId == linkedJob.Id)
+                            .SumAsync(e => e.Amount);
+
+                        linkedJob.TotalCost = Math.Round(
+                            linkedJob.LaborCost + linkedJob.PartsCost + linkedJob.DirectPurchaseCost + linkedJob.SubcontractingCost + jobLinkedExpenses, 2);
+                        linkedJob.Profit = linkedJob.InvoiceAmount - linkedJob.TotalCost;
+                        if (linkedJob.InvoiceAmount > 0)
                         {
-                            // Recalculate each bucket from all received POs for this job
-                            linkedJob.DirectPurchaseCost = await context.PurchaseOrders
-                                .Where(p => p.JobCardId == linkedJob.Id 
-                                         && p.PoType == PurchaseOrderType.DirectPurchase
-                                         && p.Status == PurchaseOrderStatus.Received)
-                                .SumAsync(p => p.TotalAmount);
-
-                            linkedJob.SubcontractingCost = await context.PurchaseOrders
-                                .Where(p => p.JobCardId == linkedJob.Id 
-                                         && p.PoType == PurchaseOrderType.Subcontracting
-                                         && p.Status == PurchaseOrderStatus.Received)
-                                .SumAsync(p => p.TotalAmount);
-
-                            // Recalculate running total (labor + parts already set at start/completion)
-                            linkedJob.TotalCost = linkedJob.LaborCost + linkedJob.PartsCost + linkedJob.DirectPurchaseCost + linkedJob.SubcontractingCost;
-                            linkedJob.Profit = linkedJob.InvoiceAmount - linkedJob.TotalCost;
-                            if (linkedJob.InvoiceAmount > 0)
-                            {
-                                linkedJob.ProfitMarginPercent = Math.Round((linkedJob.Profit / linkedJob.InvoiceAmount) * 100, 2);
-                            }
+                            linkedJob.ProfitMarginPercent = Math.Round((linkedJob.Profit / linkedJob.InvoiceAmount) * 100, 2);
                         }
                     }
+                }
 
-                    // Auto-Generate Vendor Bill using tenant payment terms setting
+                // Auto-Generate Vendor Bill when fully received (using tenant payment terms setting)
+                if (isFullyReceived)
+                {
                     var existingBill = await context.VendorBills.FirstOrDefaultAsync(b => b.PurchaseOrderId == po.Id);
                     if (existingBill == null)
                     {
@@ -265,10 +308,6 @@ namespace AnchorPro.Services
                         };
                         context.VendorBills.Add(bill);
                     }
-                }
-                else if (po.Items.Any(i => i.QuantityReceived > 0))
-                {
-                    po.Status = PurchaseOrderStatus.PartiallyReceived;
                 }
 
                 await context.SaveChangesAsync();
@@ -416,6 +455,22 @@ namespace AnchorPro.Services
             }
             */
 
+            // Phase 7: Auto-hydrate PR ProjectId from WorkPackageId or JobCardId
+            if (pr.WorkPackageId.HasValue && !pr.ProjectId.HasValue)
+            {
+                var wp = await context.WorkPackages.AsNoTracking().FirstOrDefaultAsync(w => w.Id == pr.WorkPackageId.Value);
+                if (wp != null) pr.ProjectId = wp.ProjectId;
+            }
+            if (pr.JobCardId.HasValue && !pr.ProjectId.HasValue)
+            {
+                var jc = await context.JobCards.AsNoTracking().FirstOrDefaultAsync(j => j.Id == pr.JobCardId.Value);
+                if (jc?.ProjectId != null)
+                {
+                    pr.ProjectId = jc.ProjectId;
+                    pr.WorkPackageId ??= jc.WorkPackageId;
+                }
+            }
+
             pr.RequisitionNumber = $"PR-{DateTime.UtcNow:yyyyMM}-{context.PurchaseRequisitions.Count() + 1:D4}";
             pr.CreatedAt = DateTime.UtcNow;
             pr.CreatedBy = userId;
@@ -423,6 +478,8 @@ namespace AnchorPro.Services
             decimal totalAmount = 0;
             foreach (var item in items)
             {
+                item.ProjectId ??= pr.ProjectId;
+                item.WorkPackageId ??= pr.WorkPackageId;
                 item.LineTotal = item.QuantityRequested * item.EstimatedUnitCost;
                 item.CreatedAt = DateTime.UtcNow;
                 item.CreatedBy = userId;
@@ -505,12 +562,14 @@ namespace AnchorPro.Services
                 if (pr.Status != PurchaseRequisitionStatus.Approved) 
                     throw new InvalidOperationException("Only approved requisitions can be converted to Purchase Orders.");
 
-                // Create the PO
+                // Create the PO (Phase 7: propagate ProjectId & WorkPackageId to PO header and lines)
                 var po = new PurchaseOrder
                 {
                     SupplierId = supplierId,
-                    PoType = pr.JobCardId.HasValue ? PurchaseOrderType.DirectPurchase : PurchaseOrderType.InventoryReplenishment,
+                    PoType = (pr.JobCardId.HasValue || pr.ProjectId.HasValue) ? PurchaseOrderType.DirectPurchase : PurchaseOrderType.InventoryReplenishment,
                     JobCardId = pr.JobCardId,
+                    ProjectId = pr.ProjectId,
+                    WorkPackageId = pr.WorkPackageId,
                     DepartmentId = pr.DepartmentId,
                     PurchaseRequisitionId = pr.Id,
                     Notes = pr.Notes,
@@ -533,6 +592,8 @@ namespace AnchorPro.Services
                     poItems.Add(new PurchaseOrderItem
                     {
                         InventoryItemId = item.InventoryItemId,
+                        ProjectId = item.ProjectId ?? pr.ProjectId,
+                        WorkPackageId = item.WorkPackageId ?? pr.WorkPackageId,
                         Description = item.Description,
                         QuantityOrdered = item.QuantityRequested,
                         QuantityReceived = 0,

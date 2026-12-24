@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { financeApi, financialApi, quotationsApi, procurementApi, usersApi, customersApi, jobCardsApi } from '@/lib/api';
+import { financeApi, financialApi, quotationsApi, procurementApi, usersApi, customersApi, jobCardsApi, projectsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { useDictionary } from '@/lib/DictionaryContext';
 import {
@@ -735,6 +735,13 @@ function ExpensesTab({ usersMap }: { usersMap: Record<string, string> }) {
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [projects, setProjects] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [expWorkPackages, setExpWorkPackages] = useState<any[]>([]);
+  const [attrMode, setAttrMode] = useState<'none' | 'job' | 'project'>('none');
+  const [attrJobId, setAttrJobId] = useState('');
+  const [attrProjectId, setAttrProjectId] = useState('');
+  const [attrWorkPackageId, setAttrWorkPackageId] = useState('');
 
   const fetchExpenses = async () => {
     try {
@@ -747,22 +754,39 @@ function ExpensesTab({ usersMap }: { usersMap: Record<string, string> }) {
     }
   };
 
-  useEffect(() => { fetchExpenses(); }, []);
+  useEffect(() => {
+    fetchExpenses();
+    projectsApi.getLookup().then(r => setProjects((Array.isArray(r) ? r : []).filter((p: any) => p.status !== 4 && p.status !== 5))).catch(() => {});
+    jobCardsApi.getAll().then(j => setJobs(Array.isArray(j) ? j : [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!attrProjectId) { setExpWorkPackages([]); return; }
+    const found = projects.find((p: any) => String(p.id) === String(attrProjectId));
+    setExpWorkPackages(found?.workPackages || []);
+  }, [attrProjectId, projects]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
-    const expense = {
+    const expense: any = {
       description: (form.elements.namedItem('description') as HTMLInputElement).value,
       category: Number((form.elements.namedItem('category') as HTMLSelectElement).value),
       amount: Number((form.elements.namedItem('amount') as HTMLInputElement).value),
+      jobCardId: attrMode === 'job' && attrJobId ? Number(attrJobId) : null,
+      projectId: attrMode === 'project' && attrProjectId ? Number(attrProjectId) : null,
+      workPackageId: attrMode === 'project' && attrWorkPackageId ? Number(attrWorkPackageId) : null,
     };
     try {
       await financeApi.recordExpense(expense);
       setShowAdd(false);
+      setAttrMode('none');
+      setAttrJobId('');
+      setAttrProjectId('');
+      setAttrWorkPackageId('');
       fetchExpenses();
-    } catch (err) {
-      alert('Failed to record expense');
+    } catch (err: any) {
+      alert('Failed to record expense: ' + (err?.message || 'Unknown error'));
     }
   };
 
@@ -851,10 +875,45 @@ function ExpensesTab({ usersMap }: { usersMap: Record<string, string> }) {
                 <label className="form-label">Description</label>
                 <input type="text" name="description" className="form-input" required maxLength={200} />
               </div>
-              <div className="form-group" style={{ marginBottom: 20 }}>
+              <div className="form-group" style={{ marginBottom: 16 }}>
                 <label className="form-label">Amount ({_activeCurrency})</label>
                 <input type="number" name="amount" className="form-input" required step="0.01" />
               </div>
+              <div className="form-group" style={{ marginBottom: 14 }}>
+                <label className="form-label">Cost Attribution <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(optional)</span></label>
+                <select className="form-select" value={attrMode} onChange={e => { setAttrMode(e.target.value as any); setAttrJobId(''); setAttrProjectId(''); setAttrWorkPackageId(''); }}>
+                  <option value="none">General / Shared Overhead (eligible for Project Split)</option>
+                  <option value="job">Direct to Job Card</option>
+                  <option value="project">Direct to Project / Work Package</option>
+                </select>
+              </div>
+              {attrMode === 'job' && (
+                <div className="form-group" style={{ marginBottom: 16 }}>
+                  <label className="form-label">Job Card</label>
+                  <select className="form-select" required value={attrJobId} onChange={e => setAttrJobId(e.target.value)}>
+                    <option value="">Select Job Card…</option>
+                    {jobs.map((j: any) => <option key={j.id} value={j.id}>{j.jobNumber} — {j.description}</option>)}
+                  </select>
+                </div>
+              )}
+              {attrMode === 'project' && (
+                <>
+                  <div className="form-group" style={{ marginBottom: 12 }}>
+                    <label className="form-label">Project</label>
+                    <select className="form-select" required value={attrProjectId} onChange={e => { setAttrProjectId(e.target.value); setAttrWorkPackageId(''); }}>
+                      <option value="">Select Project…</option>
+                      {projects.map((p: any) => <option key={p.id} value={p.id}>{p.projectCode} — {p.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 16 }}>
+                    <label className="form-label">Work Package <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(optional)</span></label>
+                    <select className="form-select" disabled={!attrProjectId} value={attrWorkPackageId} onChange={e => setAttrWorkPackageId(e.target.value)}>
+                      <option value="">Project-level</option>
+                      {expWorkPackages.map((wp: any) => <option key={wp.id} value={wp.id}>{wp.code} — {wp.name}</option>)}
+                    </select>
+                  </div>
+                </>
+              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowAdd(false)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">Save Expense</button>

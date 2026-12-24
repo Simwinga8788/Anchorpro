@@ -153,6 +153,29 @@ namespace AnchorPro.Services
                 });
             }
 
+            var projects = await context.Projects
+                .Include(p => p.Customer)
+                .AsNoTracking()
+                .Where(p => EF.Functions.ILike(p.ProjectCode, pattern) ||
+                            EF.Functions.ILike(p.Name, pattern) ||
+                            (p.Customer != null && EF.Functions.ILike(p.Customer.Name, pattern)))
+                .OrderByDescending(p => p.CreatedAt)
+                .Take(maxPerGroup)
+                .ToListAsync();
+
+            foreach (var prj in projects)
+            {
+                resp.Results.Add(new GlobalSearchItemDto
+                {
+                    EntityType = "Project",
+                    Id = prj.Id,
+                    Title = $"{prj.ProjectCode} — {prj.Name}",
+                    Subtitle = $"{prj.Customer?.Name ?? "Client"} · Budget {prj.OriginalBudget:N0}",
+                    Badge = prj.Status.ToString(),
+                    Route = $"/dashboard/projects/{prj.Id}"
+                });
+            }
+
             resp.TotalCount = resp.Results.Count;
             return resp;
         }
@@ -276,7 +299,7 @@ namespace AnchorPro.Services
             var eqIds = assets.Select(a => a.Id).ToList();
 
             var jobs = await context.JobCards.Include(j => j.JobType).AsNoTracking()
-                .Where(j => eqIds.Contains(j.EquipmentId) && j.Status != JobStatus.Cancelled && j.CreatedAt >= start && j.CreatedAt <= end)
+                .Where(j => j.EquipmentId.HasValue && eqIds.Contains(j.EquipmentId.Value) && j.Status != JobStatus.Cancelled && j.CreatedAt >= start && j.CreatedAt <= end)
                 .ToListAsync();
 
             var downtimes = await context.DowntimeEntries
@@ -284,7 +307,7 @@ namespace AnchorPro.Services
                 .AsNoTracking()
                 .Where(d => d.StartTime >= start && d.StartTime <= end &&
                             ((d.EquipmentId.HasValue && eqIds.Contains(d.EquipmentId.Value)) ||
-                             (d.JobTask != null && d.JobTask.JobCard != null && eqIds.Contains(d.JobTask.JobCard.EquipmentId))))
+                             (d.JobTask != null && d.JobTask.JobCard != null && d.JobTask.JobCard.EquipmentId.HasValue && eqIds.Contains(d.JobTask.JobCard.EquipmentId.Value))))
                 .ToListAsync();
 
             var compHistory = await context.ComponentHistoryRecords.AsNoTracking()

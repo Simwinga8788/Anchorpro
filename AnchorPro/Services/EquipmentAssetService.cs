@@ -97,8 +97,8 @@ namespace AnchorPro.Services
 
             var jobs = await context.JobCards
                 .AsNoTracking()
-                .Where(j => equipIds.Contains(j.EquipmentId))
-                .Select(j => new { j.Id, j.EquipmentId, j.Status, j.TotalCost })
+                .Where(j => j.EquipmentId.HasValue && equipIds.Contains(j.EquipmentId.Value))
+                .Select(j => new { j.Id, EquipmentId = j.EquipmentId!.Value, j.Status, j.TotalCost })
                 .ToListAsync();
 
             var openJobIds = jobs.Where(j => j.Status != JobStatus.Completed && j.Status != JobStatus.Cancelled).Select(j => j.Id).ToList();

@@ -29,6 +29,13 @@ namespace AnchorPro.Data.Entities
         public int? DepartmentId { get; set; }
         public Department? Department { get; set; }
 
+        // Phase 7: Optional Project & Work Package attribution
+        public int? ProjectId { get; set; }
+        public Project? Project { get; set; }
+
+        public int? WorkPackageId { get; set; }
+        public WorkPackage? WorkPackage { get; set; }
+
         [Required]
         [MaxLength(85)]
         public string RequestedById { get; set; } = "TEMP";

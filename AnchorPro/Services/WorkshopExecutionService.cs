@@ -831,11 +831,14 @@ namespace AnchorPro.Services
                     ? CommercialClearanceStatus.Pending
                     : CommercialClearanceStatus.NotRequired;
 
+                if (!job.EquipmentId.HasValue)
+                    throw new UnprocessableDomainException("Equipment gate-pass release applies only to equipment-linked job cards. Non-equipment project work packages are closed via Project Closeout.");
+
                 release = new EquipmentRelease
                 {
                     TenantId = job.TenantId,
                     JobCardId = job.Id,
-                    EquipmentId = job.EquipmentId,
+                    EquipmentId = job.EquipmentId.Value,
                     GatePassNumber = gp,
                     WorkCompletedAt = nowUtc,
                     CommercialClearanceStatus = defaultComm,
@@ -1241,7 +1244,7 @@ namespace AnchorPro.Services
             {
                 Id = rel?.Id,
                 JobCardId = job.Id,
-                EquipmentId = job.EquipmentId,
+                EquipmentId = job.EquipmentId ?? 0,
                 GatePassNumber = rel?.GatePassNumber,
                 Stage1WorkCompleted = s1,
                 WorkCompletedAt = rel?.WorkCompletedAt ?? job.ActualEndDate,

@@ -1353,6 +1353,9 @@ namespace AnchorPro.Migrations
                     b.Property<int?>("JobCardId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ReceiptUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1371,11 +1374,24 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("JobCardId");
 
-                    b.ToTable("Expenses");
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("WorkPackageId");
+
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_Expenses_Tenant_Project");
+
+                    b.ToTable("Expenses", t =>
+                        {
+                            t.HasCheckConstraint("CK_Expenses_SingleOwner", "NOT (\"JobCardId\" IS NOT NULL AND \"ProjectId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.InventoryItem", b =>
@@ -1500,6 +1516,12 @@ namespace AnchorPro.Migrations
                     b.Property<int>("PaymentStatus")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ProjectMilestoneId")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("QuotationId")
                         .HasColumnType("integer");
 
@@ -1533,7 +1555,14 @@ namespace AnchorPro.Migrations
 
                     b.HasIndex("JobCardId");
 
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ProjectMilestoneId");
+
                     b.HasIndex("QuotationId");
+
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_Invoices_Tenant_Project");
 
                     b.ToTable("Invoices");
                 });
@@ -1756,7 +1785,7 @@ namespace AnchorPro.Migrations
                     b.Property<decimal>("DirectPurchaseCost")
                         .HasColumnType("decimal(18,2)");
 
-                    b.Property<int>("EquipmentId")
+                    b.Property<int?>("EquipmentId")
                         .HasColumnType("integer");
 
                     b.Property<decimal>("EstimatedLaborHours")
@@ -1796,6 +1825,9 @@ namespace AnchorPro.Migrations
 
                     b.Property<decimal>("ProfitMarginPercent")
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("RepairScope")
                         .HasMaxLength(2000)
@@ -1840,6 +1872,9 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("WorkshopBayId")
                         .HasColumnType("integer");
 
@@ -1855,14 +1890,24 @@ namespace AnchorPro.Migrations
 
                     b.HasIndex("JobTypeId");
 
+                    b.HasIndex("ProjectId");
+
                     b.HasIndex("SupervisorId");
+
+                    b.HasIndex("WorkPackageId");
 
                     b.HasIndex("WorkshopBayId");
 
                     b.HasIndex("TenantId", "ProductionStage")
                         .HasDatabaseName("IX_JobCards_Tenant_ProductionStage");
 
-                    b.ToTable("JobCards");
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_JobCards_Tenant_Project");
+
+                    b.ToTable("JobCards", t =>
+                        {
+                            t.HasCheckConstraint("CK_JobCards_EquipmentOrProject", "\"EquipmentId\" IS NOT NULL OR \"ProjectId\" IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.JobCardPart", b =>
@@ -2634,6 +2679,920 @@ namespace AnchorPro.Migrations
                     b.ToTable("PermitsToWork");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.Project", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ActualEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("ActualStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("BaselineEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("BaselineStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int?>("ContractId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ContractValue")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("CurrentBaselineNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2500)
+                        .HasColumnType("character varying(2500)");
+
+                    b.Property<string>("EtcOverrideNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsBaselined")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("ManualEstimateToComplete")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<decimal>("OriginalBudget")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("PlannedEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("PlannedStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("ProgressMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProjectCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ProjectManagerId")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("ScopeStatement")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContractId");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("IX_Projects_CustomerId");
+
+                    b.HasIndex("ProjectManagerId");
+
+                    b.HasIndex("TenantId", "ProjectCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Projects_Tenant_Code");
+
+                    b.HasIndex("TenantId", "Status")
+                        .HasDatabaseName("IX_Projects_Tenant_Status");
+
+                    b.ToTable("Projects");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectBaseline", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ApprovedById")
+                        .IsRequired()
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("BaselineNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ChangeRequestId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime?>("PlannedEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("PlannedStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("TotalBudget")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TotalPlannedHours")
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangeRequestId");
+
+                    b.HasIndex("ProjectId", "BaselineNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectBaselines_Project_Number");
+
+                    b.ToTable("ProjectBaselines");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectChangeRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ApprovalNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ApprovedById")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("ChangeNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("ChangeType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ClientReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<bool>("CreatesNewBaseline")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(3000)
+                        .HasColumnType("character varying(3000)");
+
+                    b.Property<decimal>("ExpensesBudgetDelta")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("LabourBudgetDelta")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("LinkedQuotationId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("MaterialsBudgetDelta")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RequestedById")
+                        .IsRequired()
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<decimal>("RevenueImpact")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ScheduleImpactDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("SubcontractingBudgetDelta")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<decimal>("TotalCostImpact")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LinkedQuotationId");
+
+                    b.HasIndex("WorkPackageId");
+
+                    b.HasIndex("ProjectId", "ChangeNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectChangeRequests_Project_Number");
+
+                    b.ToTable("ProjectChangeRequests");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectCloseout", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AllJobCardsClosedOrDispositioned")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllWorkPackagesClosed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ClientSignOffDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ClientSignOffName")
+                        .HasMaxLength(140)
+                        .HasColumnType("character varying(140)");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<bool>("CriticalIssuesResolved")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("FinalInvoicingCompleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HandoverDocumentsDelivered")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("InternalApprovedById")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("LessonsLearned")
+                        .HasMaxLength(3000)
+                        .HasColumnType("character varying(3000)");
+
+                    b.Property<bool>("OpenCommitmentsReconciled")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PunchListNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<DateTime?>("WarrantyEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("WarrantyStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectCloseouts_ProjectId");
+
+                    b.ToTable("ProjectCloseouts");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectCostAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AllocatedAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("AllocationPercent")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("ExpenseId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpenseId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("WorkPackageId");
+
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_ProjectCostAllocations_Tenant_Project");
+
+                    b.ToTable("ProjectCostAllocations", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectCostAllocations_ValidAmount", "\"AllocatedAmount\" > 0 AND \"AllocationPercent\" > 0 AND \"AllocationPercent\" <= 100");
+                        });
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectDocument", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ApprovalStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ApprovedById")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ChangeRequestId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("DocumentCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("FilePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("MilestoneId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ProjectPhaseId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SupersedesDocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangeRequestId");
+
+                    b.HasIndex("MilestoneId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ProjectPhaseId");
+
+                    b.HasIndex("SupersedesDocumentId");
+
+                    b.HasIndex("WorkPackageId");
+
+                    b.ToTable("ProjectDocuments");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectHoldEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CascadeJobCardsHeld")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<DateTime>("HeldAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("HeldById")
+                        .IsRequired()
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("InitiatedBy")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ResumeNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ResumedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ResumedById")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("ScheduleShiftDaysApplied")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectHoldEvents_OneActivePerProject")
+                        .HasFilter("\"ResumedAt\" IS NULL");
+
+                    b.ToTable("ProjectHoldEvents");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectMilestone", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AcceptanceNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ActualDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("BaselineDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<decimal?>("BillingAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("BillingPercent")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("DeliverableDescription")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<bool>("IsBillable")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("LinkedInvoiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MilestoneCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<DateTime>("PlannedDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ProjectPhaseId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("VerifiedById")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LinkedInvoiceId");
+
+                    b.HasIndex("ProjectPhaseId");
+
+                    b.HasIndex("WorkPackageId");
+
+                    b.HasIndex("ProjectId", "MilestoneCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectMilestones_Project_Code");
+
+                    b.ToTable("ProjectMilestones");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectPhase", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ActualEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("ActualStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("BaselineEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("BaselineStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("DependsOnPhaseId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(140)
+                        .HasColumnType("character varying(140)");
+
+                    b.Property<decimal>("OriginalBudget")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("PlannedEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("PlannedStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("RevisedBudget")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<decimal?>("WeightPercent")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DependsOnPhaseId");
+
+                    b.HasIndex("ProjectId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectPhases_Project_Code");
+
+                    b.ToTable("ProjectPhases", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectPhases_NotSelfDependency", "\"DependsOnPhaseId\" IS NULL OR \"DependsOnPhaseId\" <> \"Id\"");
+                        });
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectRiskIssue", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)");
+
+                    b.Property<decimal?>("CostExposureEstimate")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime?>("DueDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("Impact")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MitigationPlan")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("OwnerId")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("Probability")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RecordType")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ScheduleExposureDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("WorkPackageId");
+
+                    b.HasIndex("ProjectId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectRisksAndIssues_Project_Code");
+
+                    b.ToTable("ProjectRisksAndIssues");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.PurchaseOrder", b =>
                 {
                     b.Property<int>("Id")
@@ -2677,6 +3636,9 @@ namespace AnchorPro.Migrations
                     b.Property<int>("PoType")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("PurchaseRequisitionId")
                         .HasColumnType("integer");
 
@@ -2706,15 +3668,25 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DepartmentId");
 
                     b.HasIndex("JobCardId");
 
+                    b.HasIndex("ProjectId");
+
                     b.HasIndex("PurchaseRequisitionId");
 
                     b.HasIndex("SupplierId");
+
+                    b.HasIndex("WorkPackageId");
+
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_PurchaseOrders_Tenant_Project");
 
                     b.ToTable("PurchaseOrders");
                 });
@@ -2745,6 +3717,9 @@ namespace AnchorPro.Migrations
                     b.Property<decimal>("LineTotal")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("PurchaseOrderId")
                         .HasColumnType("integer");
 
@@ -2767,11 +3742,18 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InventoryItemId");
 
+                    b.HasIndex("ProjectId");
+
                     b.HasIndex("PurchaseOrderId");
+
+                    b.HasIndex("WorkPackageId");
 
                     b.ToTable("PurchaseOrderItems");
                 });
@@ -2808,6 +3790,9 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("RequestedById")
                         .IsRequired()
                         .HasMaxLength(85)
@@ -2837,6 +3822,9 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ApprovedById");
@@ -2845,7 +3833,11 @@ namespace AnchorPro.Migrations
 
                     b.HasIndex("JobCardId");
 
+                    b.HasIndex("ProjectId");
+
                     b.HasIndex("RequestedById");
+
+                    b.HasIndex("WorkPackageId");
 
                     b.ToTable("PurchaseRequisitions");
                 });
@@ -2879,6 +3871,9 @@ namespace AnchorPro.Migrations
                     b.Property<decimal>("LineTotal")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("PurchaseRequisitionId")
                         .HasColumnType("integer");
 
@@ -2895,11 +3890,18 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int?>("WorkPackageId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InventoryItemId");
 
+                    b.HasIndex("ProjectId");
+
                     b.HasIndex("PurchaseRequisitionId");
+
+                    b.HasIndex("WorkPackageId");
 
                     b.ToTable("PurchaseRequisitionItems");
                 });
@@ -3025,7 +4027,7 @@ namespace AnchorPro.Migrations
                     b.Property<DateTime?>("IssuedAt")
                         .HasColumnType("timestamp without time zone");
 
-                    b.Property<int>("JobCardId")
+                    b.Property<int?>("JobCardId")
                         .HasColumnType("integer");
 
                     b.Property<string>("Notes")
@@ -3039,6 +4041,9 @@ namespace AnchorPro.Migrations
                     b.Property<string>("PreparedById")
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("QuotationNumber")
                         .IsRequired()
@@ -3090,7 +4095,12 @@ namespace AnchorPro.Migrations
 
                     b.HasIndex("JobCardId");
 
-                    b.ToTable("Quotations");
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("Quotations", t =>
+                        {
+                            t.HasCheckConstraint("CK_Quotations_JobOrProject", "\"JobCardId\" IS NOT NULL OR \"ProjectId\" IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.QuotationLineItem", b =>
@@ -4185,6 +5195,147 @@ namespace AnchorPro.Migrations
                     b.ToTable("VendorBills");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.WorkPackage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ActualEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("ActualStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("BaselineEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("BaselineStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("DeliverableSummary")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int?>("DependsOnWorkPackageId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<decimal?>("ManualPercentComplete")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<decimal>("OriginalBudgetExpenses")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("OriginalBudgetLabour")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("OriginalBudgetMaterials")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("OriginalBudgetSubcontracting")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("OwnerId")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int?>("ParentWorkPackageId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PlannedEndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<decimal>("PlannedHours")
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime?>("PlannedStartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProjectPhaseId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("RevisedBudgetExpenses")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("RevisedBudgetLabour")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("RevisedBudgetMaterials")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("RevisedBudgetSubcontracting")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<decimal?>("WeightPercent")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DependsOnWorkPackageId");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("ParentWorkPackageId");
+
+                    b.HasIndex("ProjectPhaseId");
+
+                    b.HasIndex("ProjectId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_WorkPackages_Project_Code");
+
+                    b.ToTable("WorkPackages", t =>
+                        {
+                            t.HasCheckConstraint("CK_WorkPackages_NotSelfDependency", "\"DependsOnWorkPackageId\" IS NULL OR \"DependsOnWorkPackageId\" <> \"Id\"");
+
+                            t.HasCheckConstraint("CK_WorkPackages_NotSelfParent", "\"ParentWorkPackageId\" IS NULL OR \"ParentWorkPackageId\" <> \"Id\"");
+                        });
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.WorkShiftSchedule", b =>
                 {
                     b.Property<int>("Id")
@@ -4702,7 +5853,21 @@ namespace AnchorPro.Migrations
                         .WithMany()
                         .HasForeignKey("JobCardId");
 
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("JobCard");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("WorkPackage");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.Invoice", b =>
@@ -4719,6 +5884,16 @@ namespace AnchorPro.Migrations
                         .WithMany()
                         .HasForeignKey("JobCardId");
 
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AnchorPro.Data.Entities.ProjectMilestone", "ProjectMilestone")
+                        .WithMany()
+                        .HasForeignKey("ProjectMilestoneId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("AnchorPro.Data.Entities.Quotation", "Quotation")
                         .WithMany()
                         .HasForeignKey("QuotationId")
@@ -4729,6 +5904,10 @@ namespace AnchorPro.Migrations
                     b.Navigation("Customer");
 
                     b.Navigation("JobCard");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("ProjectMilestone");
 
                     b.Navigation("Quotation");
                 });
@@ -4783,8 +5962,7 @@ namespace AnchorPro.Migrations
                     b.HasOne("AnchorPro.Data.Entities.Equipment", "Equipment")
                         .WithMany("JobCards")
                         .HasForeignKey("EquipmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AnchorPro.Data.Entities.JobType", "JobType")
                         .WithMany()
@@ -4792,10 +5970,20 @@ namespace AnchorPro.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AnchorPro.Data.ApplicationUser", "Supervisor")
                         .WithMany()
                         .HasForeignKey("SupervisorId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AnchorPro.Data.Entities.WorkshopBay", "WorkshopBay")
                         .WithMany()
@@ -4812,7 +6000,11 @@ namespace AnchorPro.Migrations
 
                     b.Navigation("JobType");
 
+                    b.Navigation("Project");
+
                     b.Navigation("Supervisor");
+
+                    b.Navigation("WorkPackage");
 
                     b.Navigation("WorkshopBay");
                 });
@@ -4991,6 +6183,243 @@ namespace AnchorPro.Migrations
                     b.Navigation("JobCard");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.Project", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Contract", "Contract")
+                        .WithMany()
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.ApplicationUser", "ProjectManager")
+                        .WithMany()
+                        .HasForeignKey("ProjectManagerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Contract");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("ProjectManager");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectBaseline", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.ProjectChangeRequest", "ChangeRequest")
+                        .WithMany()
+                        .HasForeignKey("ChangeRequestId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("Baselines")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ChangeRequest");
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectChangeRequest", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Quotation", "LinkedQuotation")
+                        .WithMany()
+                        .HasForeignKey("LinkedQuotationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("ChangeRequests")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("LinkedQuotation");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("WorkPackage");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectCloseout", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithOne("Closeout")
+                        .HasForeignKey("AnchorPro.Data.Entities.ProjectCloseout", "ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectCostAllocation", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Expense", "Expense")
+                        .WithMany("ProjectAllocations")
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Expense");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("WorkPackage");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectDocument", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.ProjectChangeRequest", "ChangeRequest")
+                        .WithMany()
+                        .HasForeignKey("ChangeRequestId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.ProjectMilestone", "Milestone")
+                        .WithMany()
+                        .HasForeignKey("MilestoneId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("Documents")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.ProjectPhase", "ProjectPhase")
+                        .WithMany()
+                        .HasForeignKey("ProjectPhaseId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.ProjectDocument", "SupersedesDocument")
+                        .WithMany()
+                        .HasForeignKey("SupersedesDocumentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ChangeRequest");
+
+                    b.Navigation("Milestone");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("ProjectPhase");
+
+                    b.Navigation("SupersedesDocument");
+
+                    b.Navigation("WorkPackage");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectHoldEvent", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("HoldEvents")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectMilestone", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Invoice", "LinkedInvoice")
+                        .WithMany()
+                        .HasForeignKey("LinkedInvoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("Milestones")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.ProjectPhase", "ProjectPhase")
+                        .WithMany()
+                        .HasForeignKey("ProjectPhaseId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("LinkedInvoice");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("ProjectPhase");
+
+                    b.Navigation("WorkPackage");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectPhase", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.ProjectPhase", "DependsOnPhase")
+                        .WithMany()
+                        .HasForeignKey("DependsOnPhaseId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("Phases")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DependsOnPhase");
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectRiskIssue", b =>
+                {
+                    b.HasOne("AnchorPro.Data.ApplicationUser", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("RisksAndIssues")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Owner");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("WorkPackage");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.PurchaseOrder", b =>
                 {
                     b.HasOne("AnchorPro.Data.Entities.Department", "Department")
@@ -5000,6 +6429,11 @@ namespace AnchorPro.Migrations
                     b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
                         .WithMany()
                         .HasForeignKey("JobCardId");
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AnchorPro.Data.Entities.PurchaseRequisition", "PurchaseRequisition")
                         .WithMany()
@@ -5011,13 +6445,22 @@ namespace AnchorPro.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Department");
 
                     b.Navigation("JobCard");
 
+                    b.Navigation("Project");
+
                     b.Navigation("PurchaseRequisition");
 
                     b.Navigation("Supplier");
+
+                    b.Navigation("WorkPackage");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.PurchaseOrderItem", b =>
@@ -5026,15 +6469,29 @@ namespace AnchorPro.Migrations
                         .WithMany()
                         .HasForeignKey("InventoryItemId");
 
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AnchorPro.Data.Entities.PurchaseOrder", "PurchaseOrder")
                         .WithMany("Items")
                         .HasForeignKey("PurchaseOrderId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("InventoryItem");
 
+                    b.Navigation("Project");
+
                     b.Navigation("PurchaseOrder");
+
+                    b.Navigation("WorkPackage");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.PurchaseRequisition", b =>
@@ -5051,11 +6508,21 @@ namespace AnchorPro.Migrations
                         .WithMany("PurchaseRequisitions")
                         .HasForeignKey("JobCardId");
 
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AnchorPro.Data.ApplicationUser", "RequestedBy")
                         .WithMany()
                         .HasForeignKey("RequestedById")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ApprovedBy");
 
@@ -5063,7 +6530,11 @@ namespace AnchorPro.Migrations
 
                     b.Navigation("JobCard");
 
+                    b.Navigation("Project");
+
                     b.Navigation("RequestedBy");
+
+                    b.Navigation("WorkPackage");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.PurchaseRequisitionItem", b =>
@@ -5072,15 +6543,29 @@ namespace AnchorPro.Migrations
                         .WithMany()
                         .HasForeignKey("InventoryItemId");
 
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AnchorPro.Data.Entities.PurchaseRequisition", "PurchaseRequisition")
                         .WithMany("Items")
                         .HasForeignKey("PurchaseRequisitionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "WorkPackage")
+                        .WithMany()
+                        .HasForeignKey("WorkPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("InventoryItem");
 
+                    b.Navigation("Project");
+
                     b.Navigation("PurchaseRequisition");
+
+                    b.Navigation("WorkPackage");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.QualityInspection", b =>
@@ -5103,12 +6588,18 @@ namespace AnchorPro.Migrations
                     b.HasOne("AnchorPro.Data.Entities.JobCard", "JobCard")
                         .WithMany()
                         .HasForeignKey("JobCardId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Customer");
 
                     b.Navigation("JobCard");
+
+                    b.Navigation("Project");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.QuotationLineItem", b =>
@@ -5275,6 +6766,46 @@ namespace AnchorPro.Migrations
                     b.Navigation("Supplier");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.WorkPackage", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "DependsOnWorkPackage")
+                        .WithMany()
+                        .HasForeignKey("DependsOnWorkPackageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.ApplicationUser", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AnchorPro.Data.Entities.WorkPackage", "ParentWorkPackage")
+                        .WithMany("ChildWorkPackages")
+                        .HasForeignKey("ParentWorkPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AnchorPro.Data.Entities.Project", "Project")
+                        .WithMany("WorkPackages")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AnchorPro.Data.Entities.ProjectPhase", "ProjectPhase")
+                        .WithMany("WorkPackages")
+                        .HasForeignKey("ProjectPhaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DependsOnWorkPackage");
+
+                    b.Navigation("Owner");
+
+                    b.Navigation("ParentWorkPackage");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("ProjectPhase");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.WorkShiftSchedule", b =>
                 {
                     b.HasOne("AnchorPro.Data.ApplicationUser", "Technician")
@@ -5383,6 +6914,11 @@ namespace AnchorPro.Migrations
                     b.Navigation("MaintenancePlans");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.Expense", b =>
+                {
+                    b.Navigation("ProjectAllocations");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.Invoice", b =>
                 {
                     b.Navigation("CreditNotes");
@@ -5423,6 +6959,32 @@ namespace AnchorPro.Migrations
                     b.Navigation("PayslipEntries");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.Project", b =>
+                {
+                    b.Navigation("Baselines");
+
+                    b.Navigation("ChangeRequests");
+
+                    b.Navigation("Closeout");
+
+                    b.Navigation("Documents");
+
+                    b.Navigation("HoldEvents");
+
+                    b.Navigation("Milestones");
+
+                    b.Navigation("Phases");
+
+                    b.Navigation("RisksAndIssues");
+
+                    b.Navigation("WorkPackages");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.ProjectPhase", b =>
+                {
+                    b.Navigation("WorkPackages");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.PurchaseOrder", b =>
                 {
                     b.Navigation("Items");
@@ -5448,6 +7010,11 @@ namespace AnchorPro.Migrations
             modelBuilder.Entity("AnchorPro.Data.Entities.Tool", b =>
                 {
                     b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.WorkPackage", b =>
+                {
+                    b.Navigation("ChildWorkPackages");
                 });
 #pragma warning restore 612, 618
         }

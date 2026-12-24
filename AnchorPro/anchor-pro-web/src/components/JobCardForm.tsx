@@ -2,15 +2,24 @@
 
 import { useState, useEffect } from 'react';
 import { Briefcase, DollarSign, Info } from 'lucide-react';
-import { dashboardApi } from '@/lib/api';
+import { dashboardApi, projectsApi } from '@/lib/api';
 import { useDictionary } from '@/lib/DictionaryContext';
 
 interface JobCardFormProps {
   onSuccess: () => void;
   onCancel: () => void;
+  defaultProjectId?: number;
+  defaultWorkPackageId?: number;
+  defaultCustomerId?: number;
 }
 
-export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
+export default function JobCardForm({
+  onSuccess,
+  onCancel,
+  defaultProjectId,
+  defaultWorkPackageId,
+  defaultCustomerId,
+}: JobCardFormProps) {
   const { t } = useDictionary();
   const jobsLabel = t('Job Cards', 'Job Cards');
   const jobLabel = jobsLabel.endsWith('s') && !jobsLabel.toLowerCase().endsWith('ss') ? jobsLabel.slice(0, -1) : jobsLabel;
@@ -22,20 +31,25 @@ export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
     jobTypes: any[];
     customers: any[];
     contracts: any[];
+    projects: any[];
   }>({
     equipment: [],
     jobTypes: [],
     customers: [],
     contracts: [],
+    projects: [],
   });
+  const [workPackages, setWorkPackages] = useState<any[]>([]);
 
   const [formData, setFormData] = useState({
     jobNumber: '',
     description: '',
     equipmentId: '',
     jobTypeId: '',
-    customerId: '',
+    customerId: defaultCustomerId ? String(defaultCustomerId) : '',
     contractId: '',
+    projectId: defaultProjectId ? String(defaultProjectId) : '',
+    workPackageId: defaultWorkPackageId ? String(defaultWorkPackageId) : '',
     priority: 1,
     isCustomerBrought: false,
     customerItemName: '',
@@ -45,25 +59,47 @@ export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
 
   useEffect(() => {
     const loadData = async () => {
-      try {
-        const [eq, jt, cust, cont] = await Promise.all([
-          dashboardApi.getEquipment(),
-          dashboardApi.getJobTypes(),
-          dashboardApi.getCustomers(),
-          dashboardApi.getContracts(),
-        ]);
-        setRefData({
-          equipment: eq || [],
-          jobTypes: jt || [],
-          customers: cust || [],
-          contracts: cont || [],
-        });
-      } catch (err) {
-        console.error('Failed to load ref data', err);
-      }
+      const [eq, jt, cust, cont, projList] = await Promise.all([
+        dashboardApi.getEquipment().catch(() => []),
+        dashboardApi.getJobTypes().catch(() => []),
+        dashboardApi.getCustomers().catch(() => []),
+        dashboardApi.getContracts().catch(() => []),
+        projectsApi.getLookup().catch(() => []),
+      ]);
+      const activeProjects = (Array.isArray(projList) ? projList : []).filter((p: any) => p.status !== 4 && p.status !== 5);
+      setRefData({
+        equipment: Array.isArray(eq) ? eq : [],
+        jobTypes: Array.isArray(jt) ? jt : [],
+        customers: Array.isArray(cust) ? cust : [],
+        contracts: Array.isArray(cont) ? cont : [],
+        projects: activeProjects,
+      });
     };
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (!formData.projectId) {
+      setWorkPackages([]);
+      return;
+    }
+    const found = refData.projects.find((p: any) => String(p.id) === String(formData.projectId));
+    if (found) {
+      setWorkPackages(found.workPackages || []);
+      if (!formData.customerId && found.customerId) {
+        setFormData(prev => ({ ...prev, customerId: String(found.customerId) }));
+      }
+      return;
+    }
+    projectsApi.getDossier(Number(formData.projectId))
+      .then(d => {
+        setWorkPackages(d?.workPackages || []);
+        if (!formData.customerId && d?.customerId) {
+          setFormData(prev => ({ ...prev, customerId: String(d.customerId) }));
+        }
+      })
+      .catch(() => setWorkPackages([]));
+  }, [formData.projectId, refData.projects]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,8 +111,8 @@ export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
         return;
       }
 
-      if (!formData.isCustomerBrought && !formData.equipmentId) {
-        alert(`Please select ${equipLabel}`);
+      if (!formData.isCustomerBrought && !formData.equipmentId && !formData.projectId) {
+        alert(`Please select ${equipLabel} or link a Project`);
         setLoading(false);
         return;
       }
@@ -87,7 +123,7 @@ export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
         return;
       }
 
-      let finalEquipmentId = parseInt(formData.equipmentId);
+      let finalEquipmentId: number | null = formData.equipmentId ? parseInt(formData.equipmentId) : null;
 
       if (formData.isCustomerBrought) {
         const customer = refData.customers.find(c => c.id.toString() === formData.customerId);
@@ -115,6 +151,8 @@ export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
         jobTypeId: parseInt(formData.jobTypeId),
         customerId: formData.customerId ? parseInt(formData.customerId) : null,
         contractId: formData.contractId ? parseInt(formData.contractId) : null,
+        projectId: formData.projectId ? parseInt(formData.projectId) : null,
+        workPackageId: formData.workPackageId ? parseInt(formData.workPackageId) : null,
         status: 0, // Unscheduled
         priority: parseInt(formData.priority as any) || 1,
         scheduledStartDate: null,
@@ -241,13 +279,15 @@ export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
               </>
             ) : (
               <>
-                <label className="form-label">{equipLabel} *</label>
+                <label className="form-label">
+                  {equipLabel} {formData.projectId ? <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(optional for project jobs)</span> : '*'}
+                </label>
                 <select className="form-select" value={formData.equipmentId}
-                  onChange={e => setFormData({ ...formData, equipmentId: e.target.value })} required={!formData.isCustomerBrought}>
-                  <option value="">Select {equipLabel}...</option>
+                  onChange={e => setFormData({ ...formData, equipmentId: e.target.value })} required={!formData.isCustomerBrought && !formData.projectId}>
+                  <option value="">{formData.projectId ? 'Non-Equipment Project Job (Optional)' : `Select ${equipLabel}...`}</option>
                   {refData.equipment.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                 </select>
-                {refData.equipment.length === 0 && <p style={{ fontSize: 11, color: 'var(--accent-amber)', marginTop: 4 }}>No {equipLabel.toLowerCase()} found.</p>}
+                {refData.equipment.length === 0 && !formData.projectId && <p style={{ fontSize: 11, color: 'var(--accent-amber)', marginTop: 4 }}>No {equipLabel.toLowerCase()} found.</p>}
               </>
             )}
           </div>
@@ -263,6 +303,30 @@ export default function JobCardForm({ onSuccess, onCancel }: JobCardFormProps) {
               />
             </div>
           )}
+        </div>
+
+        <div className="form-row" style={{ marginBottom: 12 }}>
+          <div className="form-field">
+            <label className="form-label">Project <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(optional)</span></label>
+            <select className="form-select" value={formData.projectId}
+              onChange={e => setFormData({ ...formData, projectId: e.target.value, workPackageId: '' })}>
+              <option value="">Standalone Workshop Job</option>
+              {refData.projects.map(p => (
+                <option key={p.id} value={p.id}>{p.projectCode} — {p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-field">
+            <label className="form-label">Work Package <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(optional)</span></label>
+            <select className="form-select" value={formData.workPackageId}
+              disabled={!formData.projectId}
+              onChange={e => setFormData({ ...formData, workPackageId: e.target.value })}>
+              <option value="">{formData.projectId ? 'Project-level (no specific WP)' : 'Select a project first'}</option>
+              {workPackages.map(wp => (
+                <option key={wp.id} value={wp.id}>{wp.code} — {wp.name}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="form-row">

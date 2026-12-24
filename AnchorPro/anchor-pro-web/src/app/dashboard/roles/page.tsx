@@ -10,6 +10,7 @@ import { rolesApi, teamApi } from '@/lib/api';
 const MODULE_ROUTES = [
   { id: '/dashboard', label: 'Dashboard Overview', category: 'Operations & Planning' },
   { id: '/dashboard/performance', label: 'Performance Metrics', category: 'Operations & Planning' },
+  { id: '/dashboard/projects', label: 'Projects & Delivery', category: 'Operations & Planning' },
   { id: '/dashboard/jobs', label: 'Job Cards', category: 'Operations & Planning' },
   { id: '/dashboard/my-jobs', label: 'My Assignments', category: 'Operations & Planning' },
   { id: '/dashboard/planning', label: 'Planning Board', category: 'Operations & Planning' },
@@ -71,6 +72,14 @@ const GRANULAR_PERMISSIONS: Record<string, { label: string; token: string }[]> =
   '/dashboard/finance': [
     { label: 'Record Ad-Hoc Expenses', token: '/dashboard/finance:record_expense' },
     { label: 'Pay Vendor Bills', token: '/dashboard/finance:record_payment' },
+  ],
+  '/dashboard/projects': [
+    { label: 'Create & Edit Projects / WBS', token: '/dashboard/projects:create_edit' },
+    { label: 'Freeze & Approve Baselines', token: '/dashboard/projects:baseline_approve' },
+    { label: 'Approve / Reject Change Requests', token: '/dashboard/projects:approve_change_request' },
+    { label: 'Place Projects On Hold & Resume', token: '/dashboard/projects:hold_resume' },
+    { label: 'View Project Financials & EAC', token: '/dashboard/projects:view_financials' },
+    { label: 'Execute Project Closeout & Handover', token: '/dashboard/projects:closeout' },
   ],
 };
 

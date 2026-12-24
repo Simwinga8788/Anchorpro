@@ -1,0 +1,1183 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using AnchorPro.Data;
+using AnchorPro.Data.Entities;
+using AnchorPro.Data.Enums;
+using AnchorPro.Data.Models;
+using AnchorPro.Services.Interfaces;
+using Microsoft.EntityFrameworkCore;
+
+namespace AnchorPro.Services
+{
+    /// <summary>
+    /// Authoritative zero-duplication Project Financial, Committed/Accrued/Cash,
+    /// Forecast-at-Completion (EAC), and Weighted Progress aggregation engine.
+    /// Aggregates strictly from existing JobCards, JobTasks, JobCardParts, PurchaseOrders,
+    /// VendorBills, Expenses, ProjectCostAllocations, Quotations, Invoices, InvoicePayments,
+    /// CreditNotes, and LedgerEntries — never duplicating ledger entries.
+    /// </summary>
+    public class ProjectAggregationService : IProjectAggregationService
+    {
+        private readonly IDbContextFactory<ApplicationDbContext> _factory;
+        private readonly ICurrentTenantService _tenantService;
+
+        public ProjectAggregationService(
+            IDbContextFactory<ApplicationDbContext> factory,
+            ICurrentTenantService tenantService)
+        {
+            _factory = factory;
+            _tenantService = tenantService;
+        }
+
+        private static string FormatUser(ApplicationUser? u)
+        {
+            if (u == null) return "Unassigned";
+            var full = $"{u.FirstName} {u.LastName}".Trim();
+            return string.IsNullOrWhiteSpace(full) ? (u.UserName ?? u.Email ?? u.Id) : full;
+        }
+
+        private static string ResolveUserName(string? userId, Dictionary<string, ApplicationUser> usersById)
+        {
+            if (string.IsNullOrWhiteSpace(userId)) return "System";
+            return usersById.TryGetValue(userId, out var u) ? FormatUser(u) : userId;
+        }
+
+        private async Task<(string Currency, decimal DefaultLaborRate)> LoadTenantFinancialDefaultsAsync(ApplicationDbContext context)
+        {
+            var settings = await context.SystemSettings.AsNoTracking()
+                .Where(s => s.Key == "Org.Currency" || s.Key == "Fin.DefaultLaborBillingRate")
+                .ToListAsync();
+
+            var currency = settings.FirstOrDefault(s => s.Key == "Org.Currency")?.Value;
+            if (string.IsNullOrWhiteSpace(currency)) currency = "ZMW";
+
+            decimal defaultLaborRate = 400m;
+            if (decimal.TryParse(settings.FirstOrDefault(s => s.Key == "Fin.DefaultLaborBillingRate")?.Value,
+                    NumberStyles.Number, CultureInfo.InvariantCulture, out var lr) && lr > 0)
+            {
+                defaultLaborRate = lr;
+            }
+            return (currency.Trim().ToUpperInvariant(), defaultLaborRate);
+        }
+
+        public async Task<ProjectPortfolioResponseDto> GetPortfolioAsync(string? statusFilter = null, int? customerId = null, string? search = null)
+        {
+            using var context = _factory.CreateDbContext();
+            var (currency, _) = await LoadTenantFinancialDefaultsAsync(context);
+
+            var query = context.Projects
+                .Include(p => p.Customer)
+                .Include(p => p.Contract)
+                .Include(p => p.ProjectManager)
+                .AsNoTracking()
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(statusFilter) && Enum.TryParse<ProjectStatus>(statusFilter, true, out var st))
+                query = query.Where(p => p.Status == st);
+
+            if (customerId.HasValue)
+                query = query.Where(p => p.CustomerId == customerId.Value);
+
+            var projects = await query.OrderByDescending(p => p.CreatedAt).ToListAsync();
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var q = search.Trim().ToLowerInvariant();
+                projects = projects.Where(p =>
+                    p.ProjectCode.ToLowerInvariant().Contains(q) ||
+                    p.Name.ToLowerInvariant().Contains(q) ||
+                    (p.Customer?.Name?.ToLowerInvariant().Contains(q) ?? false)).ToList();
+            }
+
+            var items = new List<ProjectListItemDto>();
+            foreach (var p in projects)
+            {
+                var d = await BuildDossierCoreAsync(context, p, currency);
+                var now = DateTime.UtcNow;
+                bool isDelayed = p.Status is ProjectStatus.Active or ProjectStatus.Draft &&
+                                 p.PlannedEndDate.HasValue && p.PlannedEndDate.Value.Date < now.Date;
+                bool isOverBudget = d.Financials.RevisedBudget > 0 && d.Financials.TotalExposure > d.Financials.RevisedBudget;
+
+                items.Add(new ProjectListItemDto
+                {
+                    Id = p.Id,
+                    ProjectCode = p.ProjectCode,
+                    Name = p.Name,
+                    CustomerId = p.CustomerId,
+                    CustomerName = p.Customer?.Name ?? "Unknown",
+                    ContractId = p.ContractId,
+                    ContractNumber = p.Contract?.ContractNumber,
+                    ProjectManagerId = p.ProjectManagerId,
+                    ProjectManagerName = p.ProjectManager != null ? FormatUser(p.ProjectManager) : null,
+                    Status = p.Status,
+                    ProgressMethod = p.ProgressMethod,
+                    IsBaselined = p.IsBaselined,
+                    CurrentBaselineNumber = p.CurrentBaselineNumber,
+                    BaselineStartDate = p.BaselineStartDate,
+                    BaselineEndDate = p.BaselineEndDate,
+                    PlannedStartDate = p.PlannedStartDate,
+                    PlannedEndDate = p.PlannedEndDate,
+                    ActualStartDate = p.ActualStartDate,
+                    ActualEndDate = p.ActualEndDate,
+                    ScheduleVarianceDays = d.ScheduleVarianceDays,
+                    OriginalBudget = d.Financials.OriginalBudget,
+                    RevisedBudget = d.Financials.RevisedBudget,
+                    ContractValue = d.Financials.ContractValue,
+                    CommittedCost = d.Financials.TotalCommittedCost,
+                    ActualCost = d.Financials.TotalActualCost,
+                    TotalExposure = d.Financials.TotalExposure,
+                    RemainingBudget = d.Financials.RemainingBudget,
+                    ForecastAtCompletion = d.Financials.ForecastAtCompletion,
+                    InvoicedRevenue = d.Financials.NetInvoicedRevenue,
+                    CashReceived = d.Financials.CashReceived,
+                    WeightedProgressPercent = d.Progress.WeightedProgressPercent,
+                    PhaseCount = d.Phases.Count,
+                    WorkPackageCount = d.WorkPackages.Count,
+                    LinkedJobCardsCount = d.JobCards.Count,
+                    OpenJobCardsCount = d.JobCards.Count(j => j.Status is not (JobStatus.Completed or JobStatus.Cancelled)),
+                    OpenRisksIssuesCount = d.RisksAndIssues.Count(r => r.Status is not (RiskIssueStatus.Resolved or RiskIssueStatus.Closed)),
+                    CumulativeHoldDays = d.CumulativeHoldDays,
+                    IsCurrentlyOnHold = p.Status == ProjectStatus.OnHold || d.ActiveHold != null,
+                    IsOverBudget = isOverBudget,
+                    IsDelayed = isDelayed
+                });
+            }
+
+            return new ProjectPortfolioResponseDto
+            {
+                Currency = currency,
+                TotalProjects = items.Count,
+                ActiveProjects = items.Count(i => i.Status == ProjectStatus.Active),
+                OnHoldProjects = items.Count(i => i.Status == ProjectStatus.OnHold),
+                CompletedOrClosedProjects = items.Count(i => i.Status is ProjectStatus.Completed or ProjectStatus.Closed),
+                OverBudgetProjects = items.Count(i => i.IsOverBudget),
+                DelayedProjects = items.Count(i => i.IsDelayed),
+                TotalOriginalBudget = Math.Round(items.Sum(i => i.OriginalBudget), 2),
+                TotalRevisedBudget = Math.Round(items.Sum(i => i.RevisedBudget), 2),
+                TotalCommittedCost = Math.Round(items.Sum(i => i.CommittedCost), 2),
+                TotalActualCost = Math.Round(items.Sum(i => i.ActualCost), 2),
+                TotalExposure = Math.Round(items.Sum(i => i.TotalExposure), 2),
+                TotalInvoicedRevenue = Math.Round(items.Sum(i => i.InvoicedRevenue), 2),
+                TotalCashReceived = Math.Round(items.Sum(i => i.CashReceived), 2),
+                Projects = items
+            };
+        }
+
+        public async Task<List<ProjectLookupDto>> GetLookupAsync()
+        {
+            using var context = _factory.CreateDbContext();
+            return await context.Projects
+                .AsNoTracking()
+                .OrderByDescending(p => p.CreatedAt)
+                .Select(p => new ProjectLookupDto
+                {
+                    Id = p.Id,
+                    ProjectCode = p.ProjectCode,
+                    Name = p.Name,
+                    CustomerId = p.CustomerId,
+                    Status = p.Status,
+                    WorkPackages = p.WorkPackages
+                        .Where(w => w.Status != WorkPackageStatus.Cancelled)
+                        .OrderBy(w => w.Code)
+                        .Select(w => new WorkPackageLookupDto
+                        {
+                            Id = w.Id,
+                            Code = w.Code,
+                            Name = w.Name,
+                            Status = w.Status
+                        })
+                        .ToList()
+                })
+                .ToListAsync();
+        }
+
+        public async Task<ProjectDossierDto> GetProjectDossierAsync(int projectId)
+        {
+            using var context = _factory.CreateDbContext();
+            var (currency, _) = await LoadTenantFinancialDefaultsAsync(context);
+
+            var project = await context.Projects
+                .Include(p => p.Customer)
+                .Include(p => p.Contract)
+                .Include(p => p.ProjectManager)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == projectId);
+
+            if (project == null)
+                throw new KeyNotFoundException($"Project #{projectId} not found.");
+
+            return await BuildDossierCoreAsync(context, project, currency);
+        }
+
+        private async Task<ProjectDossierDto> BuildDossierCoreAsync(ApplicationDbContext context, Project project, string currency)
+        {
+            var (_, defaultLaborRate) = await LoadTenantFinancialDefaultsAsync(context);
+            decimal fallbackCostRate = Math.Round(defaultLaborRate * 0.5m, 2);
+
+            var users = await context.Users.AsNoTracking()
+                .Where(u => !project.TenantId.HasValue || u.TenantId == project.TenantId)
+                .ToListAsync();
+            var usersById = users.ToDictionary(u => u.Id, u => u);
+
+            var phases = await context.ProjectPhases.AsNoTracking()
+                .Where(ph => ph.ProjectId == project.Id)
+                .OrderBy(ph => ph.Sequence).ThenBy(ph => ph.Id)
+                .ToListAsync();
+            var phasesById = phases.ToDictionary(ph => ph.Id, ph => ph);
+
+            var workPackages = await context.WorkPackages.AsNoTracking()
+                .Where(wp => wp.ProjectId == project.Id)
+                .OrderBy(wp => wp.ProjectPhaseId).ThenBy(wp => wp.Code)
+                .ToListAsync();
+            var wpsById = workPackages.ToDictionary(wp => wp.Id, wp => wp);
+
+            var milestones = await context.ProjectMilestones
+                .Include(m => m.LinkedInvoice)
+                .AsNoTracking()
+                .Where(m => m.ProjectId == project.Id)
+                .OrderBy(m => m.Sequence).ThenBy(m => m.PlannedDate)
+                .ToListAsync();
+            var milestonesById = milestones.ToDictionary(m => m.Id, m => m);
+
+            var baselines = await context.ProjectBaselines
+                .Include(b => b.ChangeRequest)
+                .AsNoTracking()
+                .Where(b => b.ProjectId == project.Id)
+                .OrderBy(b => b.BaselineNumber)
+                .ToListAsync();
+
+            var changeRequests = await context.ProjectChangeRequests
+                .Include(cr => cr.LinkedQuotation)
+                .AsNoTracking()
+                .Where(cr => cr.ProjectId == project.Id)
+                .OrderByDescending(cr => cr.CreatedAt)
+                .ToListAsync();
+
+            var holdEvents = await context.ProjectHoldEvents.AsNoTracking()
+                .Where(h => h.ProjectId == project.Id)
+                .OrderByDescending(h => h.HeldAt)
+                .ToListAsync();
+
+            var risksIssues = await context.ProjectRisksAndIssues.AsNoTracking()
+                .Where(r => r.ProjectId == project.Id)
+                .OrderByDescending(r => r.CreatedAt)
+                .ToListAsync();
+
+            var documents = await context.ProjectDocuments.AsNoTracking()
+                .Where(d => d.ProjectId == project.Id)
+                .OrderByDescending(d => d.CreatedAt)
+                .ToListAsync();
+
+            var closeout = await context.ProjectCloseouts.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.ProjectId == project.Id);
+
+            // ── Authoritative Linked Job Cards, Tasks, Parts ──
+            var jobCards = await context.JobCards
+                .Include(j => j.Equipment)
+                .Include(j => j.AssignedTechnician)
+                .Include(j => j.JobTasks).ThenInclude(t => t.AssignedTechnician)
+                .Include(j => j.JobCardParts)
+                .AsNoTracking()
+                .Where(j => j.ProjectId == project.Id && j.Status != JobStatus.Cancelled)
+                .OrderByDescending(j => j.CreatedAt)
+                .ToListAsync();
+            var jobIds = jobCards.Select(j => j.Id).ToHashSet();
+            var jobsById = jobCards.ToDictionary(j => j.Id, j => j);
+
+            // ── Authoritative PO Items (deduplicated strictly by PurchaseOrderItem.Id, excluding InventoryReplenishment) ──
+            var candidatePos = await context.PurchaseOrders
+                .Include(po => po.Supplier)
+                .Include(po => po.Items)
+                .AsNoTracking()
+                .Where(po => po.Status != PurchaseOrderStatus.Cancelled &&
+                             po.Status != PurchaseOrderStatus.Rejected &&
+                             po.PoType != PurchaseOrderType.InventoryReplenishment &&
+                             (po.ProjectId == project.Id ||
+                              (po.JobCardId.HasValue && jobIds.Contains(po.JobCardId.Value)) ||
+                              po.Items.Any(i => i.ProjectId == project.Id)))
+                .ToListAsync();
+
+            var attributedPoLines = new List<(PurchaseOrder Po, PurchaseOrderItem Item, int? EffectiveWpId, decimal Committed, decimal Accrued)>();
+            var seenPoItemIds = new HashSet<int>();
+            var projectPoIds = new HashSet<int>();
+            var poProjectShare = new Dictionary<int, decimal>(); // For pro-rating VendorBill cash disbursements
+
+            foreach (var po in candidatePos)
+            {
+                decimal poTotalVal = po.Items.Sum(i => i.QuantityOrdered * i.UnitCost);
+                decimal projectLineVal = 0m;
+
+                foreach (var item in po.Items)
+                {
+                    if (!seenPoItemIds.Add(item.Id)) continue;
+
+                    // Precedence: Item.ProjectId -> PO.ProjectId -> PO.JobCard.ProjectId
+                    int? effProjId = item.ProjectId
+                        ?? po.ProjectId
+                        ?? (po.JobCardId.HasValue && jobsById.TryGetValue(po.JobCardId.Value, out var jc) ? jc.ProjectId : null);
+
+                    if (effProjId != project.Id) continue;
+
+                    int? effWpId = item.WorkPackageId
+                        ?? po.WorkPackageId
+                        ?? (po.JobCardId.HasValue && jobsById.TryGetValue(po.JobCardId.Value, out var jc2) ? jc2.WorkPackageId : null);
+
+                    int remainingQty = Math.Max(0, item.QuantityOrdered - item.QuantityReceived);
+                    decimal committed = po.Status is PurchaseOrderStatus.Approved or PurchaseOrderStatus.PartiallyReceived
+                        ? Math.Round(remainingQty * item.UnitCost, 2)
+                        : 0m;
+                    decimal accrued = po.Status is PurchaseOrderStatus.PartiallyReceived or PurchaseOrderStatus.Received
+                        ? Math.Round(item.QuantityReceived * item.UnitCost, 2)
+                        : 0m;
+
+                    attributedPoLines.Add((po, item, effWpId, committed, accrued));
+                    projectPoIds.Add(po.Id);
+                    projectLineVal += item.QuantityOrdered * item.UnitCost;
+                }
+
+                if (projectLineVal > 0m)
+                {
+                    poProjectShare[po.Id] = poTotalVal > 0m ? Math.Min(1m, projectLineVal / poTotalVal) : 1m;
+                }
+            }
+
+            // ── Authoritative Expenses & Split Allocations (strictly zero double-counting) ──
+            var directAndJobExpenses = await context.Expenses.AsNoTracking()
+                .Where(e => e.ProjectId == project.Id || (e.JobCardId.HasValue && jobIds.Contains(e.JobCardId.Value)))
+                .OrderByDescending(e => e.ExpenseDate)
+                .ToListAsync();
+
+            var splitAllocations = await context.ProjectCostAllocations
+                .Include(a => a.Expense)
+                .AsNoTracking()
+                .Where(a => a.ProjectId == project.Id)
+                .OrderByDescending(a => a.CreatedAt)
+                .ToListAsync();
+
+            var expenseItems = new List<ProjectExpenseItemDto>();
+            var directExpIds = new HashSet<int>();
+            decimal actualDirectExpenses = 0m;
+            decimal actualAllocatedExpenses = 0m;
+
+            foreach (var e in directAndJobExpenses)
+            {
+                if (!directExpIds.Add(e.Id)) continue;
+                int? wpId = e.WorkPackageId
+                    ?? (e.JobCardId.HasValue && jobsById.TryGetValue(e.JobCardId.Value, out var jc) ? jc.WorkPackageId : null);
+                actualDirectExpenses += e.Amount;
+                expenseItems.Add(new ProjectExpenseItemDto
+                {
+                    ExpenseId = e.Id,
+                    AttributionType = e.JobCardId.HasValue ? "JobLinked" : "Direct",
+                    ExpenseDate = e.ExpenseDate,
+                    Category = e.Category.ToString(),
+                    Description = e.Description,
+                    WorkPackageId = wpId,
+                    WorkPackageCode = wpId.HasValue && wpsById.TryGetValue(wpId.Value, out var wp) ? wp.Code : null,
+                    JobCardId = e.JobCardId,
+                    JobNumber = e.JobCardId.HasValue && jobsById.TryGetValue(e.JobCardId.Value, out var jn) ? jn.JobNumber : null,
+                    FullExpenseAmount = e.Amount,
+                    AttributedAmount = e.Amount,
+                    AllocationPercent = 100m
+                });
+            }
+
+            var splitExpShares = new Dictionary<int, decimal>();
+            foreach (var a in splitAllocations)
+            {
+                if (a.Expense == null || directExpIds.Contains(a.ExpenseId)) continue; // Hard guard against double-counting
+                actualAllocatedExpenses += a.AllocatedAmount;
+                splitExpShares[a.ExpenseId] = splitExpShares.GetValueOrDefault(a.ExpenseId, 0m) + (a.AllocationPercent / 100m);
+                expenseItems.Add(new ProjectExpenseItemDto
+                {
+                    ExpenseId = a.ExpenseId,
+                    AllocationId = a.Id,
+                    AttributionType = "SplitAllocation",
+                    ExpenseDate = a.Expense.ExpenseDate,
+                    Category = a.Expense.Category.ToString(),
+                    Description = a.Expense.Description,
+                    WorkPackageId = a.WorkPackageId,
+                    WorkPackageCode = a.WorkPackageId.HasValue && wpsById.TryGetValue(a.WorkPackageId.Value, out var wp) ? wp.Code : null,
+                    FullExpenseAmount = a.Expense.Amount,
+                    AttributedAmount = a.AllocatedAmount,
+                    AllocationPercent = a.AllocationPercent
+                });
+            }
+
+            // ── Job-Level Live Labour + Stock Parts (Issued vs Reserved) ──
+            bool usesEstimatedLaborRate = false;
+            decimal totalActualLabour = 0m;
+            decimal totalActualMaterials = 0m;
+            decimal totalCommittedReservedStock = 0m;
+            decimal totalLoggedHours = 0m;
+
+            // Per-WorkPackage accumulator
+            var wpCommitted = new Dictionary<int, decimal>();
+            var wpLabour = new Dictionary<int, decimal>();
+            var wpMaterials = new Dictionary<int, decimal>();
+            var wpSubcontract = new Dictionary<int, decimal>();
+            var wpExpenses = new Dictionary<int, decimal>();
+            var wpLoggedHrs = new Dictionary<int, decimal>();
+            var wpJobsMap = new Dictionary<int, List<JobCard>>();
+
+            var jobDtos = new List<ProjectJobCardLinkDto>();
+            foreach (var j in jobCards)
+            {
+                decimal loggedMins = j.JobTasks.Sum(t => t.ActualDurationMinutes);
+                decimal loggedHrs = Math.Round(loggedMins / 60m, 2);
+                totalLoggedHours += loggedHrs;
+
+                decimal jobLabour;
+                if (j.Status == JobStatus.Completed)
+                {
+                    jobLabour = j.LaborCost;
+                }
+                else
+                {
+                    jobLabour = 0m;
+                    foreach (var t in j.JobTasks)
+                    {
+                        if (t.ActualDurationMinutes <= 0) continue;
+                        decimal rate = t.AssignedTechnician?.HourlyRate > 0 ? t.AssignedTechnician.HourlyRate
+                            : j.AssignedTechnician?.HourlyRate > 0 ? j.AssignedTechnician.HourlyRate
+                            : fallbackCostRate;
+                        if (!(t.AssignedTechnician?.HourlyRate > 0 || j.AssignedTechnician?.HourlyRate > 0))
+                            usesEstimatedLaborRate = true;
+                        jobLabour += Math.Round((t.ActualDurationMinutes / 60m) * rate, 2);
+                    }
+                }
+
+                decimal jobIssuedParts = j.JobCardParts
+                    .Where(p => p.IsIssued)
+                    .Sum(p => Math.Round(Math.Max(0, p.QuantityUsed - p.QuantityReturned) * p.UnitCostSnapshot, 2));
+
+                decimal jobReservedParts = j.JobCardParts
+                    .Where(p => !p.IsIssued && p.QuantityReserved > 0)
+                    .Sum(p => Math.Round(p.QuantityReserved * p.UnitCostSnapshot, 2));
+
+                decimal jobPoCommitted = attributedPoLines.Where(l => l.Po.JobCardId == j.Id).Sum(l => l.Committed);
+                decimal jobPoAccrued = attributedPoLines.Where(l => l.Po.JobCardId == j.Id).Sum(l => l.Accrued);
+                decimal jobLinkedExps = directAndJobExpenses.Where(e => e.JobCardId == j.Id).Sum(e => e.Amount);
+
+                totalActualLabour += jobLabour;
+                totalActualMaterials += jobIssuedParts;
+                totalCommittedReservedStock += jobReservedParts;
+
+                if (j.WorkPackageId.HasValue)
+                {
+                    int wpid = j.WorkPackageId.Value;
+                    wpLabour[wpid] = wpLabour.GetValueOrDefault(wpid) + jobLabour;
+                    wpMaterials[wpid] = wpMaterials.GetValueOrDefault(wpid) + jobIssuedParts;
+                    wpCommitted[wpid] = wpCommitted.GetValueOrDefault(wpid) + jobReservedParts;
+                    wpLoggedHrs[wpid] = wpLoggedHrs.GetValueOrDefault(wpid) + loggedHrs;
+                    if (!wpJobsMap.ContainsKey(wpid)) wpJobsMap[wpid] = new List<JobCard>();
+                    wpJobsMap[wpid].Add(j);
+                }
+
+                jobDtos.Add(new ProjectJobCardLinkDto
+                {
+                    Id = j.Id,
+                    JobNumber = j.JobNumber ?? $"#{j.Id}",
+                    Description = j.Description,
+                    WorkPackageId = j.WorkPackageId,
+                    WorkPackageCode = j.WorkPackageId.HasValue && wpsById.TryGetValue(j.WorkPackageId.Value, out var wp) ? wp.Code : null,
+                    EquipmentId = j.EquipmentId,
+                    EquipmentName = j.Equipment?.Name,
+                    Status = j.Status,
+                    Priority = j.Priority,
+                    ScheduledStartDate = j.ScheduledStartDate,
+                    ScheduledEndDate = j.ScheduledEndDate,
+                    EstimatedLaborHours = j.EstimatedLaborHours,
+                    LoggedHours = loggedHrs,
+                    AccruedCost = Math.Round(jobLabour + jobIssuedParts + jobPoAccrued + jobLinkedExps, 2),
+                    CommittedCost = Math.Round(jobReservedParts + jobPoCommitted, 2),
+                    CompletedTasks = j.JobTasks.Count(t => t.IsCompleted || t.TaskStatus == JobTaskStatus.Completed),
+                    TotalTasks = j.JobTasks.Count
+                });
+            }
+
+            // Accumulate PO & Expenses into WorkPackages
+            decimal totalCommittedPo = 0m;
+            decimal totalActualDirectPo = 0m;
+            decimal totalActualSubcontractPo = 0m;
+
+            foreach (var line in attributedPoLines)
+            {
+                totalCommittedPo += line.Committed;
+                if (line.Po.PoType == PurchaseOrderType.Subcontracting)
+                    totalActualSubcontractPo += line.Accrued;
+                else
+                    totalActualDirectPo += line.Accrued;
+
+                if (line.EffectiveWpId.HasValue)
+                {
+                    int wpid = line.EffectiveWpId.Value;
+                    wpCommitted[wpid] = wpCommitted.GetValueOrDefault(wpid) + line.Committed;
+                    if (line.Po.PoType == PurchaseOrderType.Subcontracting)
+                        wpSubcontract[wpid] = wpSubcontract.GetValueOrDefault(wpid) + line.Accrued;
+                    else
+                        wpMaterials[wpid] = wpMaterials.GetValueOrDefault(wpid) + line.Accrued;
+                }
+            }
+
+            foreach (var ex in expenseItems)
+            {
+                if (ex.WorkPackageId.HasValue)
+                {
+                    wpExpenses[ex.WorkPackageId.Value] = wpExpenses.GetValueOrDefault(ex.WorkPackageId.Value) + ex.AttributedAmount;
+                }
+            }
+
+            // ── Authoritative Quotations, Invoices, Payments, Credit Notes & Cash Disbursed ──
+            var quotations = await context.Quotations.AsNoTracking()
+                .Where(q => q.ProjectId == project.Id || (q.JobCardId.HasValue && jobIds.Contains(q.JobCardId.Value)))
+                .OrderByDescending(q => q.QuoteDate)
+                .ToListAsync();
+
+            var invoices = await context.Invoices
+                .Include(i => i.Payments)
+                .Include(i => i.CreditNotes)
+                .AsNoTracking()
+                .Where(i => i.PaymentStatus != InvoicePaymentStatus.Cancelled &&
+                            (i.ProjectId == project.Id || (i.JobCardId.HasValue && jobIds.Contains(i.JobCardId.Value))))
+                .OrderByDescending(i => i.InvoiceDate)
+                .ToListAsync();
+
+            decimal grossInvoiced = invoices.Sum(i => Math.Max(0m, i.Subtotal - i.DiscountAmount));
+            decimal creditNotesTotal = invoices.SelectMany(i => i.CreditNotes)
+                .Where(c => c.Status != CreditNoteStatus.Voided)
+                .Sum(c => c.Subtotal);
+            decimal netInvoiced = Math.Max(0m, grossInvoiced - creditNotesTotal);
+            decimal cashReceived = invoices.SelectMany(i => i.Payments).Sum(p => p.Amount);
+            decimal outstandingReceivables = invoices.Sum(i => i.Balance);
+
+            // Cash disbursed from authoritative LedgerEntries (VendorBills linked to project POs + project Expenses)
+            var projectVendorBillIds = projectPoIds.Any()
+                ? await context.VendorBills.AsNoTracking()
+                    .Where(b => b.PurchaseOrderId.HasValue && projectPoIds.Contains(b.PurchaseOrderId.Value))
+                    .Select(b => new { b.Id, PoId = b.PurchaseOrderId!.Value })
+                    .ToListAsync()
+                : new();
+            var vbShareById = projectVendorBillIds.ToDictionary(x => x.Id, x => poProjectShare.GetValueOrDefault(x.PoId, 1m));
+            var vbIds = vbShareById.Keys.ToHashSet();
+            var allTrackedExpIds = directExpIds.Union(splitExpShares.Keys).ToHashSet();
+
+            decimal cashDisbursed = 0m;
+            if (vbIds.Any() || allTrackedExpIds.Any())
+            {
+                var ledgerOut = await context.LedgerEntries.AsNoTracking()
+                    .Where(l => l.Type == LedgerTransactionType.Expense &&
+                                ((l.VendorBillId.HasValue && vbIds.Contains(l.VendorBillId.Value)) ||
+                                 (l.ExpenseId.HasValue && allTrackedExpIds.Contains(l.ExpenseId.Value))))
+                    .ToListAsync();
+
+                foreach (var l in ledgerOut)
+                {
+                    if (l.VendorBillId.HasValue && vbShareById.TryGetValue(l.VendorBillId.Value, out var share))
+                        cashDisbursed += Math.Round(l.Amount * share, 2);
+                    else if (l.ExpenseId.HasValue)
+                    {
+                        if (directExpIds.Contains(l.ExpenseId.Value))
+                            cashDisbursed += l.Amount;
+                        else if (splitExpShares.TryGetValue(l.ExpenseId.Value, out var eShare))
+                            cashDisbursed += Math.Round(l.Amount * eShare, 2);
+                    }
+                }
+            }
+
+            // ── Budget & Approved Change Requests ──
+            decimal approvedCrDelta = changeRequests
+                .Where(cr => cr.Status == ChangeRequestStatus.Approved)
+                .Sum(cr => cr.TotalCostImpact);
+            decimal wpOriginalSum = workPackages.Where(w => w.Status != WorkPackageStatus.Cancelled).Sum(w => w.OriginalTotalBudget);
+            decimal originalBudget = project.IsBaselined || project.OriginalBudget > 0 ? project.OriginalBudget : wpOriginalSum;
+            decimal revisedBudget = Math.Round(originalBudget + approvedCrDelta, 2);
+
+            decimal totalCommitted = Math.Round(totalCommittedPo + totalCommittedReservedStock, 2);
+            decimal totalActual = Math.Round(
+                totalActualLabour + totalActualMaterials + totalActualDirectPo +
+                totalActualSubcontractPo + actualDirectExpenses + actualAllocatedExpenses, 2);
+            decimal totalExposure = Math.Round(totalActual + totalCommitted, 2);
+            decimal remainingBudget = Math.Round(revisedBudget - totalExposure, 2);
+
+            // ── Weighted Progress Calculation (Zero Naive Averages) ──
+            var progressWarnings = new List<string>();
+            var activeWps = workPackages.Where(w => w.Status != WorkPackageStatus.Cancelled).ToList();
+            var wpDtos = new List<WorkPackageSummaryDto>();
+
+            decimal totalWeightNumerator = 0m;
+            decimal totalWeightDenominator = 0m;
+            decimal totalPlannedHours = 0m;
+            decimal totalEarnedHours = 0m;
+            decimal totalEarnedValue = 0m;
+
+            foreach (var wp in workPackages)
+            {
+                var wpJobs = wpJobsMap.GetValueOrDefault(wp.Id, new List<JobCard>());
+                decimal wpProg;
+                string basis;
+
+                if (wp.Status == WorkPackageStatus.Completed)
+                {
+                    wpProg = 100m;
+                    basis = "Completed";
+                }
+                else if (wp.Status == WorkPackageStatus.Cancelled)
+                {
+                    wpProg = 0m;
+                    basis = "Cancelled";
+                }
+                else
+                {
+                    var allTasks = wpJobs.SelectMany(j => j.JobTasks).ToList();
+                    decimal estTaskMins = allTasks.Sum(t => t.EstimatedDurationMinutes);
+                    if (estTaskMins > 0)
+                    {
+                        decimal compTaskMins = allTasks.Where(t => t.IsCompleted || t.TaskStatus == JobTaskStatus.Completed)
+                            .Sum(t => t.EstimatedDurationMinutes);
+                        wpProg = Math.Round(compTaskMins / estTaskMins * 100m, 1);
+                        basis = "Weighted Task Hours";
+                    }
+                    else if (wpJobs.Sum(j => j.EstimatedLaborHours) > 0)
+                    {
+                        decimal totalEstJobHrs = wpJobs.Sum(j => j.EstimatedLaborHours);
+                        decimal compEstJobHrs = wpJobs.Where(j => j.Status == JobStatus.Completed).Sum(j => j.EstimatedLaborHours);
+                        wpProg = Math.Round(compEstJobHrs / totalEstJobHrs * 100m, 1);
+                        basis = "Weighted Job Hours";
+                    }
+                    else if (wp.ManualPercentComplete.HasValue)
+                    {
+                        wpProg = Math.Clamp(wp.ManualPercentComplete.Value, 0m, 100m);
+                        basis = "Manual Estimate";
+                    }
+                    else
+                    {
+                        wpProg = 0m;
+                        basis = "Unmeasured";
+                    }
+                }
+
+                decimal actLab = Math.Round(wpLabour.GetValueOrDefault(wp.Id), 2);
+                decimal actMat = Math.Round(wpMaterials.GetValueOrDefault(wp.Id), 2);
+                decimal actSub = Math.Round(wpSubcontract.GetValueOrDefault(wp.Id), 2);
+                decimal actExp = Math.Round(wpExpenses.GetValueOrDefault(wp.Id), 2);
+                decimal actTot = Math.Round(actLab + actMat + actSub + actExp, 2);
+                decimal comm = Math.Round(wpCommitted.GetValueOrDefault(wp.Id), 2);
+
+                if (wp.Status != WorkPackageStatus.Cancelled)
+                {
+                    totalPlannedHours += wp.PlannedHours;
+                    totalEarnedHours += Math.Round(wp.PlannedHours * (wpProg / 100m), 2);
+                    totalEarnedValue += Math.Round(wp.RevisedTotalBudget * (wpProg / 100m), 2);
+
+                    decimal weight = project.ProgressMethod switch
+                    {
+                        ProjectProgressMethod.BudgetCostWeighted => wp.RevisedTotalBudget,
+                        ProjectProgressMethod.ManualPackageWeight => wp.WeightPercent ?? 0m,
+                        _ => wp.PlannedHours
+                    };
+
+                    if (weight <= 0m)
+                    {
+                        progressWarnings.Add($"Work Package {wp.Code} ({wp.Name}) has zero weight under {project.ProgressMethod}; excluded from weighted progress denominator.");
+                    }
+                    else
+                    {
+                        totalWeightNumerator += weight * wpProg;
+                        totalWeightDenominator += weight;
+                    }
+                }
+
+                phasesById.TryGetValue(wp.ProjectPhaseId, out var ph);
+                wpDtos.Add(new WorkPackageSummaryDto
+                {
+                    Id = wp.Id,
+                    ProjectId = wp.ProjectId,
+                    ProjectPhaseId = wp.ProjectPhaseId,
+                    PhaseCode = ph?.Code ?? "—",
+                    PhaseName = ph?.Name ?? "—",
+                    ParentWorkPackageId = wp.ParentWorkPackageId,
+                    ParentWorkPackageCode = wp.ParentWorkPackageId.HasValue && wpsById.TryGetValue(wp.ParentWorkPackageId.Value, out var pwp) ? pwp.Code : null,
+                    Code = wp.Code,
+                    Name = wp.Name,
+                    Description = wp.Description,
+                    DeliverableSummary = wp.DeliverableSummary,
+                    OwnerId = wp.OwnerId,
+                    OwnerName = wp.OwnerId != null ? ResolveUserName(wp.OwnerId, usersById) : null,
+                    DependsOnWorkPackageId = wp.DependsOnWorkPackageId,
+                    DependsOnWorkPackageCode = wp.DependsOnWorkPackageId.HasValue && wpsById.TryGetValue(wp.DependsOnWorkPackageId.Value, out var dwp) ? dwp.Code : null,
+                    PlannedHours = wp.PlannedHours,
+                    ActualLoggedHours = Math.Round(wpLoggedHrs.GetValueOrDefault(wp.Id), 2),
+                    WeightPercent = wp.WeightPercent,
+                    OriginalBudgetLabour = wp.OriginalBudgetLabour,
+                    OriginalBudgetMaterials = wp.OriginalBudgetMaterials,
+                    OriginalBudgetSubcontracting = wp.OriginalBudgetSubcontracting,
+                    OriginalBudgetExpenses = wp.OriginalBudgetExpenses,
+                    OriginalTotalBudget = wp.OriginalTotalBudget,
+                    RevisedBudgetLabour = wp.RevisedBudgetLabour,
+                    RevisedBudgetMaterials = wp.RevisedBudgetMaterials,
+                    RevisedBudgetSubcontracting = wp.RevisedBudgetSubcontracting,
+                    RevisedBudgetExpenses = wp.RevisedBudgetExpenses,
+                    RevisedTotalBudget = wp.RevisedTotalBudget,
+                    CommittedCost = comm,
+                    ActualLabourCost = actLab,
+                    ActualMaterialsCost = actMat,
+                    ActualSubcontractingCost = actSub,
+                    ActualExpensesCost = actExp,
+                    ActualTotalCost = actTot,
+                    RemainingBudget = Math.Round(wp.RevisedTotalBudget - (actTot + comm), 2),
+                    BaselineStartDate = wp.BaselineStartDate,
+                    BaselineEndDate = wp.BaselineEndDate,
+                    PlannedStartDate = wp.PlannedStartDate,
+                    PlannedEndDate = wp.PlannedEndDate,
+                    ActualStartDate = wp.ActualStartDate,
+                    ActualEndDate = wp.ActualEndDate,
+                    ManualPercentComplete = wp.ManualPercentComplete,
+                    CalculatedProgressPercent = wpProg,
+                    ProgressBasis = basis,
+                    Status = wp.Status,
+                    LinkedJobCardsCount = wpJobs.Count
+                });
+            }
+
+            if (project.ProgressMethod == ProjectProgressMethod.ManualPackageWeight && activeWps.Any())
+            {
+                decimal weightSum = activeWps.Sum(w => w.WeightPercent ?? 0m);
+                if (Math.Abs(weightSum - 100m) > 0.5m)
+                    progressWarnings.Add($"Manual package weights currently sum to {weightSum:0.##}% (expected 100%).");
+            }
+            if (!activeWps.Any())
+                progressWarnings.Add("No active work packages defined yet.");
+
+            decimal weightedProgress = totalWeightDenominator > 0m
+                ? Math.Round(totalWeightNumerator / totalWeightDenominator, 1)
+                : (project.Status is ProjectStatus.Completed or ProjectStatus.Closed ? 100m : 0m);
+
+            // Earned Value & Forecast at Completion (EAC / ETC)
+            decimal earnedValue = totalEarnedValue > 0m
+                ? Math.Round(totalEarnedValue, 2)
+                : Math.Round(revisedBudget * (weightedProgress / 100m), 2);
+            decimal? cpi = (totalActual > 0m && earnedValue > 0m) ? Math.Round(earnedValue / totalActual, 2) : null;
+
+            decimal etc;
+            decimal eac;
+            string forecastMethod;
+            if (project.ManualEstimateToComplete.HasValue)
+            {
+                etc = Math.Round(Math.Max(0m, project.ManualEstimateToComplete.Value), 2);
+                eac = Math.Round(totalActual + totalCommitted + etc, 2);
+                forecastMethod = "PM Bottom-Up Forecast";
+            }
+            else if (weightedProgress >= 10m && cpi.HasValue && cpi.Value > 0.2m && revisedBudget > 0m)
+            {
+                decimal cpiEac = Math.Round(revisedBudget / cpi.Value, 2);
+                eac = Math.Max(totalExposure, cpiEac);
+                etc = Math.Round(Math.Max(0m, eac - totalExposure), 2);
+                forecastMethod = $"CPI-Adjusted (CPI {cpi.Value:0.00})";
+            }
+            else
+            {
+                decimal budgetRem = Math.Max(0m, revisedBudget - earnedValue);
+                etc = Math.Round(Math.Max(0m, budgetRem - totalCommitted), 2);
+                eac = Math.Round(totalActual + totalCommitted + etc, 2);
+                forecastMethod = "Budget-Remaining Baseline";
+            }
+            decimal vac = Math.Round(revisedBudget - eac, 2);
+
+            decimal commercialBasis = netInvoiced > 0m ? netInvoiced : project.ContractValue;
+            decimal accrualMargin = Math.Round(commercialBasis - totalActual, 2);
+            decimal accrualMarginPct = commercialBasis > 0m ? Math.Round(accrualMargin / commercialBasis * 100m, 1) : 0m;
+
+            // Phase summaries
+            var phaseDtos = phases.Select(ph =>
+            {
+                var phWps = wpDtos.Where(w => w.ProjectPhaseId == ph.Id && w.Status != WorkPackageStatus.Cancelled).ToList();
+                decimal phDenom = phWps.Sum(w => project.ProgressMethod == ProjectProgressMethod.BudgetCostWeighted ? w.RevisedTotalBudget : (w.PlannedHours > 0 ? w.PlannedHours : 1m));
+                decimal phProg = phDenom > 0
+                    ? Math.Round(phWps.Sum(w => (project.ProgressMethod == ProjectProgressMethod.BudgetCostWeighted ? w.RevisedTotalBudget : (w.PlannedHours > 0 ? w.PlannedHours : 1m)) * w.CalculatedProgressPercent) / phDenom, 1)
+                    : (ph.Status == ProjectPhaseStatus.Completed ? 100m : 0m);
+                return new ProjectPhaseDto
+                {
+                    Id = ph.Id,
+                    ProjectId = ph.ProjectId,
+                    Code = ph.Code,
+                    Name = ph.Name,
+                    Description = ph.Description,
+                    Sequence = ph.Sequence,
+                    DependsOnPhaseId = ph.DependsOnPhaseId,
+                    DependsOnPhaseCode = ph.DependsOnPhaseId.HasValue && phasesById.TryGetValue(ph.DependsOnPhaseId.Value, out var dp) ? dp.Code : null,
+                    BaselineStartDate = ph.BaselineStartDate,
+                    BaselineEndDate = ph.BaselineEndDate,
+                    PlannedStartDate = ph.PlannedStartDate,
+                    PlannedEndDate = ph.PlannedEndDate,
+                    ActualStartDate = ph.ActualStartDate,
+                    ActualEndDate = ph.ActualEndDate,
+                    OriginalBudget = ph.OriginalBudget > 0 ? ph.OriginalBudget : phWps.Sum(w => w.OriginalTotalBudget),
+                    RevisedBudget = ph.RevisedBudget > 0 ? ph.RevisedBudget : phWps.Sum(w => w.RevisedTotalBudget),
+                    CommittedCost = Math.Round(phWps.Sum(w => w.CommittedCost), 2),
+                    ActualCost = Math.Round(phWps.Sum(w => w.ActualTotalCost), 2),
+                    WeightedProgressPercent = phProg,
+                    WeightPercent = ph.WeightPercent,
+                    Status = ph.Status
+                };
+            }).ToList();
+
+            // Hold history & duration
+            var nowUtc = DateTime.UtcNow;
+            var holdDtos = holdEvents.Select(h => new ProjectHoldEventDto
+            {
+                Id = h.Id,
+                InitiatedBy = h.InitiatedBy,
+                Reason = h.Reason,
+                HeldAt = h.HeldAt,
+                HeldByName = ResolveUserName(h.HeldById, usersById),
+                CascadeJobCardsHeld = h.CascadeJobCardsHeld,
+                ResumedAt = h.ResumedAt,
+                ResumedByName = h.ResumedById != null ? ResolveUserName(h.ResumedById, usersById) : null,
+                ResumeNotes = h.ResumeNotes,
+                ScheduleShiftDaysApplied = h.ScheduleShiftDaysApplied,
+                DurationDays = Math.Max(0, (int)Math.Ceiling(((h.ResumedAt ?? nowUtc) - h.HeldAt).TotalDays))
+            }).ToList();
+
+            int? scheduleVarDays = null;
+            if (project.BaselineEndDate.HasValue && (project.ActualEndDate.HasValue || project.PlannedEndDate.HasValue))
+            {
+                var compareEnd = project.ActualEndDate ?? project.PlannedEndDate!.Value;
+                scheduleVarDays = (int)Math.Round((compareEnd.Date - project.BaselineEndDate.Value.Date).TotalDays);
+            }
+
+            // Closeout Readiness Evaluation
+            int openWps = activeWps.Count(w => w.Status != WorkPackageStatus.Completed);
+            int openJobs = jobCards.Count(j => j.Status != JobStatus.Completed);
+            int openCritIssues = risksIssues.Count(r => r.RecordType == RiskIssueType.Issue &&
+                r.Impact >= RiskImpact.High && r.Status is not (RiskIssueStatus.Resolved or RiskIssueStatus.Closed));
+            int approvedHandoverDocs = documents.Count(d => d.Category == ProjectDocumentCategory.HandoverPack && d.ApprovalStatus == ProjectDocumentApprovalStatus.Approved);
+            var blockers = new List<string>();
+            if (openWps > 0) blockers.Add($"{openWps} work package(s) still open.");
+            if (openJobs > 0) blockers.Add($"{openJobs} linked job card(s) not yet completed.");
+            if (totalCommitted > 0m) blockers.Add($"Open PO/stock commitments of {currency} {totalCommitted:N2} remain unreconciled.");
+            if (openCritIssues > 0) blockers.Add($"{openCritIssues} high/critical project issue(s) unresolved.");
+
+            return new ProjectDossierDto
+            {
+                Currency = currency,
+                Id = project.Id,
+                ProjectCode = project.ProjectCode,
+                Name = project.Name,
+                Description = project.Description,
+                ScopeStatement = project.ScopeStatement,
+                CustomerId = project.CustomerId,
+                CustomerName = project.Customer?.Name ?? "Unknown",
+                ContractId = project.ContractId,
+                ContractTitle = project.Contract?.Title,
+                ContractNumber = project.Contract?.ContractNumber,
+                ProjectManagerId = project.ProjectManagerId,
+                ProjectManagerName = project.ProjectManager != null ? FormatUser(project.ProjectManager) : null,
+                Status = project.Status,
+                ProgressMethod = project.ProgressMethod,
+                IsBaselined = project.IsBaselined,
+                CurrentBaselineNumber = project.CurrentBaselineNumber,
+                BaselineStartDate = project.BaselineStartDate,
+                BaselineEndDate = project.BaselineEndDate,
+                PlannedStartDate = project.PlannedStartDate,
+                PlannedEndDate = project.PlannedEndDate,
+                ActualStartDate = project.ActualStartDate,
+                ActualEndDate = project.ActualEndDate,
+                ScheduleVarianceDays = scheduleVarDays,
+                CumulativeHoldDays = holdDtos.Sum(h => h.DurationDays),
+                ActiveHold = holdDtos.FirstOrDefault(h => h.ResumedAt == null),
+                ManualEstimateToComplete = project.ManualEstimateToComplete,
+                EtcOverrideNotes = project.EtcOverrideNotes,
+                Financials = new ProjectFinancialSummaryDto
+                {
+                    OriginalBudget = Math.Round(originalBudget, 2),
+                    ApprovedChangeOrderBudgetDelta = Math.Round(approvedCrDelta, 2),
+                    RevisedBudget = revisedBudget,
+                    ContractValue = Math.Round(project.ContractValue, 2),
+                    CommittedPoCost = Math.Round(totalCommittedPo, 2),
+                    CommittedReservedStockCost = Math.Round(totalCommittedReservedStock, 2),
+                    TotalCommittedCost = totalCommitted,
+                    ActualLabourCost = Math.Round(totalActualLabour, 2),
+                    ActualMaterialsCost = Math.Round(totalActualMaterials, 2),
+                    ActualDirectPurchaseCost = Math.Round(totalActualDirectPo, 2),
+                    ActualSubcontractingCost = Math.Round(totalActualSubcontractPo, 2),
+                    ActualDirectExpensesCost = Math.Round(actualDirectExpenses, 2),
+                    ActualAllocatedExpensesCost = Math.Round(actualAllocatedExpenses, 2),
+                    TotalActualCost = totalActual,
+                    UsesEstimatedOpenJobLabourRate = usesEstimatedLaborRate,
+                    TotalExposure = totalExposure,
+                    RemainingBudget = remainingBudget,
+                    BudgetUtilizationPercent = revisedBudget > 0m ? Math.Round(totalExposure / revisedBudget * 100m, 1) : 0m,
+                    EarnedValue = earnedValue,
+                    CostPerformanceIndex = cpi,
+                    EstimateToComplete = etc,
+                    ForecastAtCompletion = eac,
+                    VarianceAtCompletion = vac,
+                    ForecastMethod = forecastMethod,
+                    GrossInvoicedRevenue = Math.Round(grossInvoiced, 2),
+                    CreditNotesIssued = Math.Round(creditNotesTotal, 2),
+                    NetInvoicedRevenue = Math.Round(netInvoiced, 2),
+                    CashReceived = Math.Round(cashReceived, 2),
+                    OutstandingReceivables = Math.Round(outstandingReceivables, 2),
+                    CashDisbursed = Math.Round(cashDisbursed, 2),
+                    NetCashPosition = Math.Round(cashReceived - cashDisbursed, 2),
+                    AccrualGrossMargin = accrualMargin,
+                    AccrualGrossMarginPercent = accrualMarginPct
+                },
+                Progress = new ProjectProgressSummaryDto
+                {
+                    Method = project.ProgressMethod,
+                    MethodLabel = project.ProgressMethod switch
+                    {
+                        ProjectProgressMethod.BudgetCostWeighted => "Budget-Cost Weighted (Earned Value)",
+                        ProjectProgressMethod.ManualPackageWeight => "Manual Package Weighting",
+                        _ => "Planned-Hours Weighted"
+                    },
+                    WeightedProgressPercent = weightedProgress,
+                    TotalPlannedHours = Math.Round(totalPlannedHours, 2),
+                    EarnedHours = Math.Round(totalEarnedHours, 2),
+                    ActualLoggedHours = Math.Round(totalLoggedHours, 2),
+                    CompletedWorkPackages = activeWps.Count(w => w.Status == WorkPackageStatus.Completed),
+                    ActiveWorkPackages = activeWps.Count,
+                    CompletedMilestones = milestones.Count(m => m.Status == MilestoneStatus.Achieved),
+                    TotalMilestones = milestones.Count,
+                    DataQualityWarnings = progressWarnings
+                },
+                Phases = phaseDtos,
+                WorkPackages = wpDtos,
+                Milestones = milestones.Select(m => new ProjectMilestoneDto
+                {
+                    Id = m.Id,
+                    ProjectId = m.ProjectId,
+                    ProjectPhaseId = m.ProjectPhaseId,
+                    PhaseCode = m.ProjectPhaseId.HasValue && phasesById.TryGetValue(m.ProjectPhaseId.Value, out var ph) ? ph.Code : null,
+                    WorkPackageId = m.WorkPackageId,
+                    WorkPackageCode = m.WorkPackageId.HasValue && wpsById.TryGetValue(m.WorkPackageId.Value, out var wp) ? wp.Code : null,
+                    MilestoneCode = m.MilestoneCode,
+                    Name = m.Name,
+                    DeliverableDescription = m.DeliverableDescription,
+                    Sequence = m.Sequence,
+                    BaselineDate = m.BaselineDate,
+                    PlannedDate = m.PlannedDate,
+                    ActualDate = m.ActualDate,
+                    VarianceDays = m.BaselineDate.HasValue
+                        ? (int)Math.Round(((m.ActualDate ?? m.PlannedDate).Date - m.BaselineDate.Value.Date).TotalDays)
+                        : null,
+                    Status = m.Status,
+                    IsBillable = m.IsBillable,
+                    BillingAmount = m.BillingAmount,
+                    BillingPercent = m.BillingPercent,
+                    LinkedInvoiceId = m.LinkedInvoiceId,
+                    LinkedInvoiceNumber = m.LinkedInvoice?.InvoiceNumber,
+                    VerifiedByName = m.VerifiedById != null ? ResolveUserName(m.VerifiedById, usersById) : null,
+                    VerifiedAt = m.VerifiedAt,
+                    AcceptanceNotes = m.AcceptanceNotes
+                }).ToList(),
+                Baselines = baselines.Select(b => new ProjectBaselineDto
+                {
+                    Id = b.Id,
+                    BaselineNumber = b.BaselineNumber,
+                    Name = b.Name,
+                    Reason = b.Reason,
+                    ChangeRequestId = b.ChangeRequestId,
+                    ChangeNumber = b.ChangeRequest?.ChangeNumber,
+                    ApprovedByName = ResolveUserName(b.ApprovedById, usersById),
+                    ApprovedAt = b.ApprovedAt,
+                    TotalBudget = b.TotalBudget,
+                    TotalPlannedHours = b.TotalPlannedHours,
+                    PlannedStartDate = b.PlannedStartDate,
+                    PlannedEndDate = b.PlannedEndDate
+                }).ToList(),
+                ChangeRequests = changeRequests.Select(cr => new ProjectChangeRequestDto
+                {
+                    Id = cr.Id,
+                    ProjectId = cr.ProjectId,
+                    WorkPackageId = cr.WorkPackageId,
+                    WorkPackageCode = cr.WorkPackageId.HasValue && wpsById.TryGetValue(cr.WorkPackageId.Value, out var wp) ? wp.Code : null,
+                    ChangeNumber = cr.ChangeNumber,
+                    Title = cr.Title,
+                    Description = cr.Description,
+                    ChangeType = cr.ChangeType,
+                    LabourBudgetDelta = cr.LabourBudgetDelta,
+                    MaterialsBudgetDelta = cr.MaterialsBudgetDelta,
+                    SubcontractingBudgetDelta = cr.SubcontractingBudgetDelta,
+                    ExpensesBudgetDelta = cr.ExpensesBudgetDelta,
+                    TotalCostImpact = cr.TotalCostImpact,
+                    ScheduleImpactDays = cr.ScheduleImpactDays,
+                    RevenueImpact = cr.RevenueImpact,
+                    LinkedQuotationId = cr.LinkedQuotationId,
+                    LinkedQuotationNumber = cr.LinkedQuotation?.QuotationNumber,
+                    Status = cr.Status,
+                    RequestedById = cr.RequestedById,
+                    RequestedByName = ResolveUserName(cr.RequestedById, usersById),
+                    ApprovedByName = cr.ApprovedById != null ? ResolveUserName(cr.ApprovedById, usersById) : null,
+                    ApprovedAt = cr.ApprovedAt,
+                    ClientReference = cr.ClientReference,
+                    ApprovalNotes = cr.ApprovalNotes,
+                    CreatesNewBaseline = cr.CreatesNewBaseline,
+                    CreatedAt = cr.CreatedAt
+                }).ToList(),
+                HoldEvents = holdDtos,
+                RisksAndIssues = risksIssues.Select(r => new ProjectRiskIssueDto
+                {
+                    Id = r.Id,
+                    WorkPackageId = r.WorkPackageId,
+                    WorkPackageCode = r.WorkPackageId.HasValue && wpsById.TryGetValue(r.WorkPackageId.Value, out var wp) ? wp.Code : null,
+                    Code = r.Code,
+                    RecordType = r.RecordType,
+                    Title = r.Title,
+                    Description = r.Description,
+                    Probability = r.Probability,
+                    Impact = r.Impact,
+                    SeverityScore = r.SeverityScore,
+                    MitigationPlan = r.MitigationPlan,
+                    OwnerId = r.OwnerId,
+                    OwnerName = r.OwnerId != null ? ResolveUserName(r.OwnerId, usersById) : null,
+                    DueDate = r.DueDate,
+                    Status = r.Status,
+                    CostExposureEstimate = r.CostExposureEstimate,
+                    ScheduleExposureDays = r.ScheduleExposureDays,
+                    CreatedAt = r.CreatedAt
+                }).ToList(),
+                Documents = documents.Select(d => new ProjectDocumentDto
+                {
+                    Id = d.Id,
+                    ProjectPhaseId = d.ProjectPhaseId,
+                    WorkPackageId = d.WorkPackageId,
+                    MilestoneId = d.MilestoneId,
+                    ChangeRequestId = d.ChangeRequestId,
+                    Category = d.Category,
+                    DocumentCode = d.DocumentCode,
+                    Title = d.Title,
+                    VersionNumber = d.VersionNumber,
+                    SupersedesDocumentId = d.SupersedesDocumentId,
+                    FileName = d.FileName,
+                    FilePath = d.FilePath,
+                    ContentType = d.ContentType,
+                    FileSizeBytes = d.FileSizeBytes,
+                    ApprovalStatus = d.ApprovalStatus,
+                    ApprovedByName = d.ApprovedById != null ? ResolveUserName(d.ApprovedById, usersById) : null,
+                    ApprovedAt = d.ApprovedAt,
+                    CreatedAt = d.CreatedAt
+                }).ToList(),
+                Closeout = closeout == null ? null : new ProjectCloseoutDto
+                {
+                    Id = closeout.Id,
+                    AllWorkPackagesClosed = closeout.AllWorkPackagesClosed,
+                    AllJobCardsClosedOrDispositioned = closeout.AllJobCardsClosedOrDispositioned,
+                    OpenCommitmentsReconciled = closeout.OpenCommitmentsReconciled,
+                    CriticalIssuesResolved = closeout.CriticalIssuesResolved,
+                    FinalInvoicingCompleted = closeout.FinalInvoicingCompleted,
+                    HandoverDocumentsDelivered = closeout.HandoverDocumentsDelivered,
+                    PunchListNotes = closeout.PunchListNotes,
+                    LessonsLearned = closeout.LessonsLearned,
+                    WarrantyStartDate = closeout.WarrantyStartDate,
+                    WarrantyEndDate = closeout.WarrantyEndDate,
+                    ClientSignOffName = closeout.ClientSignOffName,
+                    ClientSignOffDate = closeout.ClientSignOffDate,
+                    InternalApprovedByName = closeout.InternalApprovedById != null ? ResolveUserName(closeout.InternalApprovedById, usersById) : null,
+                    ClosedAt = closeout.ClosedAt
+                },
+                CloseoutReadiness = new ProjectCloseoutReadinessDto
+                {
+                    OpenWorkPackagesCount = openWps,
+                    OpenJobCardsCount = openJobs,
+                    OpenCommittedAmount = totalCommitted,
+                    OpenCriticalIssuesCount = openCritIssues,
+                    ApprovedHandoverDocsCount = approvedHandoverDocs,
+                    OutstandingReceivables = Math.Round(outstandingReceivables, 2),
+                    ReadyForCloseout = blockers.Count == 0,
+                    BlockingItems = blockers
+                },
+                JobCards = jobDtos,
+                ProcurementLines = attributedPoLines.Select(l => new ProjectProcurementLineDto
+                {
+                    PurchaseOrderId = l.Po.Id,
+                    PoNumber = l.Po.PoNumber,
+                    SupplierName = l.Po.Supplier?.Name ?? "Unknown Supplier",
+                    PoType = l.Po.PoType.ToString(),
+                    Status = l.Po.Status.ToString(),
+                    OrderDate = l.Po.OrderDate,
+                    WorkPackageId = l.EffectiveWpId,
+                    WorkPackageCode = l.EffectiveWpId.HasValue && wpsById.TryGetValue(l.EffectiveWpId.Value, out var wp) ? wp.Code : null,
+                    JobCardId = l.Po.JobCardId,
+                    JobNumber = l.Po.JobCardId.HasValue && jobsById.TryGetValue(l.Po.JobCardId.Value, out var jn) ? jn.JobNumber : null,
+                    Description = l.Item.Description,
+                    QuantityOrdered = l.Item.QuantityOrdered,
+                    QuantityReceived = l.Item.QuantityReceived,
+                    UnitCost = l.Item.UnitCost,
+                    CommittedAmount = l.Committed,
+                    AccruedAmount = l.Accrued
+                }).ToList(),
+                Expenses = expenseItems,
+                Invoices = invoices.Select(i => new ProjectInvoiceSummaryDto
+                {
+                    Id = i.Id,
+                    InvoiceNumber = i.InvoiceNumber ?? $"INV-{i.Id}",
+                    InvoiceType = i.InvoiceType.ToString(),
+                    InvoiceDate = i.InvoiceDate,
+                    DueDate = i.DueDate,
+                    Subtotal = i.Subtotal,
+                    Total = i.Total,
+                    AmountPaid = i.AmountPaid,
+                    CreditApplied = i.CreditAppliedAmount,
+                    Balance = i.Balance,
+                    PaymentStatus = i.PaymentStatus.ToString(),
+                    ProjectMilestoneId = i.ProjectMilestoneId,
+                    MilestoneCode = i.ProjectMilestoneId.HasValue && milestonesById.TryGetValue(i.ProjectMilestoneId.Value, out var ms) ? ms.MilestoneCode : null,
+                    JobCardId = i.JobCardId,
+                    JobNumber = i.JobCardId.HasValue && jobsById.TryGetValue(i.JobCardId.Value, out var jn) ? jn.JobNumber : null
+                }).ToList(),
+                Quotations = quotations.Select(q => new ProjectQuotationSummaryDto
+                {
+                    Id = q.Id,
+                    QuotationNumber = q.QuotationNumber,
+                    VersionNumber = Math.Max(1, q.VersionNumber),
+                    QuoteDate = q.QuoteDate,
+                    ExpiryDate = q.ExpiryDate,
+                    Subtotal = q.Subtotal,
+                    Total = q.Total,
+                    Status = q.Status.ToString(),
+                    JobCardId = q.JobCardId,
+                    JobNumber = q.JobCardId.HasValue && jobsById.TryGetValue(q.JobCardId.Value, out var jn) ? jn.JobNumber : null
+                }).ToList()
+            };
+        }
+
+        public async Task<byte[]> ExportProjectCsvAsync(int projectId)
+        {
+            var d = await GetProjectDossierAsync(projectId);
+            var sb = new StringBuilder();
+            string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+
+            sb.AppendLine($"Project Code,{Esc(d.ProjectCode)},Project Name,{Esc(d.Name)},Currency,{d.Currency}");
+            sb.AppendLine($"Customer,{Esc(d.CustomerName)},Status,{d.Status},Weighted Progress,{d.Progress.WeightedProgressPercent}%");
+            sb.AppendLine($"Original Budget,{d.Financials.OriginalBudget:F2},Revised Budget,{d.Financials.RevisedBudget:F2},Committed,{d.Financials.TotalCommittedCost:F2},Actual/Accrued,{d.Financials.TotalActualCost:F2},EAC,{d.Financials.ForecastAtCompletion:F2}");
+            sb.AppendLine($"Net Invoiced Revenue,{d.Financials.NetInvoicedRevenue:F2},Cash Received,{d.Financials.CashReceived:F2},Cash Disbursed,{d.Financials.CashDisbursed:F2},Net Cash Position,{d.Financials.NetCashPosition:F2}");
+            sb.AppendLine();
+            sb.AppendLine($"WP Code,Phase,Work Package,Status,Planned Hours,Logged Hours,Progress %,Original Budget ({d.Currency}),Revised Budget ({d.Currency}),Committed ({d.Currency}),Actual Labour ({d.Currency}),Actual Materials/Direct ({d.Currency}),Actual Subcontract ({d.Currency}),Actual Expenses ({d.Currency}),Total Actual ({d.Currency}),Remaining ({d.Currency})");
+            foreach (var wp in d.WorkPackages)
+            {
+                sb.AppendLine(string.Join(",",
+                    Esc(wp.Code), Esc(wp.PhaseCode), Esc(wp.Name), wp.Status,
+                    wp.PlannedHours.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.ActualLoggedHours.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.CalculatedProgressPercent.ToString("F1", CultureInfo.InvariantCulture),
+                    wp.OriginalTotalBudget.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.RevisedTotalBudget.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.CommittedCost.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.ActualLabourCost.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.ActualMaterialsCost.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.ActualSubcontractingCost.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.ActualExpensesCost.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.ActualTotalCost.ToString("F2", CultureInfo.InvariantCulture),
+                    wp.RemainingBudget.ToString("F2", CultureInfo.InvariantCulture)));
+            }
+            return Encoding.UTF8.GetBytes(sb.ToString());
+        }
+    }
+}

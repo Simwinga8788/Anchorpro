@@ -295,12 +295,13 @@ namespace AnchorPro.Services
             // 4. RECURRING EQUIPMENT FAILURES & OVERDUE PREVENTIVE MAINTENANCE
             // ═══════════════════════════════════════════════════════════════════════════
             var breakdownsByAsset = allJobs
-                .Where(j => j.CreatedAt >= windowStart &&
+                .Where(j => j.EquipmentId.HasValue &&
+                            j.CreatedAt >= windowStart &&
                             j.Status != JobStatus.Cancelled &&
                             j.JobType != null &&
                             (j.JobType.Category == JobTypeCategory.BreakdownRepair ||
                              j.JobType.Category == JobTypeCategory.CorrectiveMaintenance))
-                .GroupBy(j => j.EquipmentId)
+                .GroupBy(j => j.EquipmentId!.Value)
                 .Where(g => g.Count() >= 2)
                 .ToList();
 
@@ -387,8 +388,8 @@ namespace AnchorPro.Services
             // 5. UNUSUAL JOB COST VARIATIONS & MARGIN EROSION
             // ═══════════════════════════════════════════════════════════════════════════
             var acceptedQuoteByJob = quotations
-                .Where(q => q.Status == QuotationStatus.Accepted)
-                .GroupBy(q => q.JobCardId)
+                .Where(q => q.Status == QuotationStatus.Accepted && q.JobCardId.HasValue)
+                .GroupBy(q => q.JobCardId!.Value)
                 .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.VersionNumber).First());
 
             foreach (var job in allJobs.Where(j => j.Status != JobStatus.Cancelled && j.CreatedAt >= windowStart))

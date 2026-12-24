@@ -544,7 +544,11 @@ export const procurementApi = {
   getOrders:            ()                           => apiFetch<any[]>('/api/procurement/orders'),
   getOrderById:         (id: number)                 => apiFetch<any>(`/api/procurement/orders/${id}`),
   getOrdersByJob:       (jobCardId: number)          => apiFetch<any[]>(`/api/procurement/orders/job/${jobCardId}`),
-  createOrder:          (data: any)                  => apiPost<any>('/api/procurement/orders', data),
+  createOrder:          (data: any)                  => {
+    if (data && data.purchaseOrder) return apiPost<any>('/api/procurement/orders', data);
+    const { items = [], ...purchaseOrder } = data || {};
+    return apiPost<any>('/api/procurement/orders', { purchaseOrder, items });
+  },
   updateOrderStatus:    (id: number, status: any)    => apiPatch<any>(`/api/procurement/orders/${id}/status`, { status }),
   receiveItems:         (id: number, items: any[])   => apiPost<any>(`/api/procurement/orders/${id}/receive`, items),
   getPendingApprovals:  ()                           => apiFetch<any[]>('/api/procurement/orders/pending-approval'),
@@ -938,6 +942,70 @@ export const biApi = {
     const p = new URLSearchParams({ suite, ...(params || {}) });
     return `${API_BASE}/api/bi/reports/export-csv?${p.toString()}`;
   },
+};
+
+// ─── Enterprise Project Management API (Phase 7) ── /api/projects ──────────────
+export const projectsApi = {
+  // Portfolio & Dossier
+  getPortfolio: (params?: { status?: string; customerId?: number; search?: string }) => {
+    const p = new URLSearchParams();
+    if (params?.status) p.append('status', params.status);
+    if (params?.customerId) p.append('customerId', String(params.customerId));
+    if (params?.search) p.append('search', params.search);
+    const qs = p.toString();
+    return apiFetch<any>(`/api/projects${qs ? `?${qs}` : ''}`);
+  },
+  getLookup: () => apiFetch<any[]>('/api/projects/lookup'),
+  getDossier: (id: number) => apiFetch<any>(`/api/projects/${id}/dossier`),
+  exportCsvUrl: (id: number) => `${API_BASE}/api/projects/${id}/export-csv`,
+
+  // Lifecycle & Baselines
+  create: (data: any) => apiPost<any>('/api/projects', data),
+  update: (id: number, data: any) => apiPut<any>(`/api/projects/${id}`, data),
+  freezeBaseline: (id: number, data?: { name?: string; reason?: string }) =>
+    apiPost<any>(`/api/projects/${id}/baseline`, data || {}),
+  updateEtcForecast: (id: number, data: { manualEstimateToComplete: number | null; etcOverrideNotes?: string }) =>
+    apiPut<any>(`/api/projects/${id}/etc-forecast`, data),
+
+  // Phases & Work Packages
+  createPhase: (projectId: number, data: any) => apiPost<any>(`/api/projects/${projectId}/phases`, data),
+  updatePhase: (phaseId: number, data: any) => apiPut<any>(`/api/projects/phases/${phaseId}`, data),
+  createWorkPackage: (projectId: number, data: any) => apiPost<any>(`/api/projects/${projectId}/work-packages`, data),
+  updateWorkPackage: (wpId: number, data: any) => apiPut<any>(`/api/projects/work-packages/${wpId}`, data),
+
+  // Milestones & Milestone Billing
+  createMilestone: (projectId: number, data: any) => apiPost<any>(`/api/projects/${projectId}/milestones`, data),
+  updateMilestone: (milestoneId: number, data: any) => apiPut<any>(`/api/projects/milestones/${milestoneId}`, data),
+  verifyMilestone: (milestoneId: number, data?: { actualDate?: string; acceptanceNotes?: string }) =>
+    apiPost<any>(`/api/projects/milestones/${milestoneId}/verify`, data || {}),
+  generateMilestoneInvoice: (milestoneId: number, data?: { customSubtotal?: number; notes?: string }) =>
+    apiPost<any>(`/api/projects/milestones/${milestoneId}/generate-invoice`, data || {}),
+
+  // Change Requests
+  createChangeRequest: (projectId: number, data: any) => apiPost<any>(`/api/projects/${projectId}/change-requests`, data),
+  submitChangeRequest: (crId: number) => apiPost<any>(`/api/projects/change-requests/${crId}/submit`, {}),
+  approveChangeRequest: (crId: number, data?: { notes?: string }) =>
+    apiPost<any>(`/api/projects/change-requests/${crId}/approve`, data || {}),
+  rejectChangeRequest: (crId: number, data?: { notes?: string }) =>
+    apiPost<any>(`/api/projects/change-requests/${crId}/reject`, data || {}),
+
+  // Hold / Resume
+  holdProject: (projectId: number, data: { initiatedBy: number; reason: string; cascadeHoldActiveJobCards?: boolean }) =>
+    apiPost<any>(`/api/projects/${projectId}/hold`, data),
+  resumeProject: (projectId: number, data?: { resumeNotes?: string; shiftPlannedScheduleByHoldDays?: boolean; customShiftDays?: number | null; resumeHeldJobCards?: boolean }) =>
+    apiPost<any>(`/api/projects/${projectId}/resume`, data || {}),
+
+  // Risks, Issues & Documents
+  createRiskIssue: (projectId: number, data: any) => apiPost<any>(`/api/projects/${projectId}/risks-issues`, data),
+  updateRiskIssue: (riskIssueId: number, data: any) => apiPut<any>(`/api/projects/risks-issues/${riskIssueId}`, data),
+  createDocument: (projectId: number, data: any) => apiPost<any>(`/api/projects/${projectId}/documents`, data),
+  approveDocument: (documentId: number) => apiPost<any>(`/api/projects/documents/${documentId}/approve`, {}),
+
+  // Split Expense Allocations & Closeout
+  createAllocation: (projectId: number, data: { expenseId: number; workPackageId?: number | null; allocatedAmount: number; allocationPercent?: number; notes?: string }) =>
+    apiPost<any>(`/api/projects/${projectId}/allocations`, data),
+  deleteAllocation: (allocationId: number) => apiDelete(`/api/projects/allocations/${allocationId}`),
+  executeCloseout: (projectId: number, data: any) => apiPost<any>(`/api/projects/${projectId}/closeout`, data),
 };
 
 

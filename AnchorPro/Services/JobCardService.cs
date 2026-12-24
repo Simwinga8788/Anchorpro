@@ -135,6 +135,25 @@ namespace AnchorPro.Services
                 jobCard.JobNumber = jobCard.JobNumber.Trim();
             }
 
+            // Phase 7: Auto-hydrate ProjectId / CustomerId when WorkPackageId is specified
+            if (jobCard.WorkPackageId.HasValue)
+            {
+                var wp = await context.WorkPackages
+                    .Include(w => w.Project)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(w => w.Id == jobCard.WorkPackageId.Value);
+                if (wp != null)
+                {
+                    jobCard.ProjectId ??= wp.ProjectId;
+                    if (!jobCard.CustomerId.HasValue && wp.Project != null)
+                        jobCard.CustomerId = wp.Project.CustomerId;
+                }
+            }
+            if (!jobCard.EquipmentId.HasValue && !jobCard.ProjectId.HasValue)
+            {
+                throw new InvalidOperationException("A Job Card must be linked to either an Equipment asset or a Project.");
+            }
+
             context.JobCards.Add(jobCard);
             await context.SaveChangesAsync();
         }
@@ -166,6 +185,8 @@ namespace AnchorPro.Services
                 existing.JobTypeId = jobCard.JobTypeId;
                 existing.CustomerId = jobCard.CustomerId;
                 existing.ContractId = jobCard.ContractId;
+                existing.ProjectId = jobCard.ProjectId;
+                existing.WorkPackageId = jobCard.WorkPackageId;
                 existing.Priority = jobCard.Priority;
                 existing.ScheduledStartDate = jobCard.ScheduledStartDate;
                 existing.ScheduledEndDate = jobCard.ScheduledEndDate;
@@ -271,18 +292,22 @@ namespace AnchorPro.Services
 
                     decimal laborCost = (decimal)netDurationHours * techRate;
 
-                    // 2.5 — Aggregate external costs from linked Received POs, split by type, plus job-linked expenses
-                    var jobDirectPurchaseCost = await context.PurchaseOrders
-                        .Where(p => p.JobCardId == job.Id 
-                                 && p.PoType == PurchaseOrderType.DirectPurchase
-                                 && p.Status == PurchaseOrderStatus.Received)
-                        .SumAsync(p => p.TotalAmount);
+                    // 2.5 — Aggregate external costs from linked PartiallyReceived/Received PO lines, split by type, plus job-linked expenses
+                    var jobReceivedPoItems = await context.PurchaseOrderItems
+                        .Include(i => i.PurchaseOrder)
+                        .Where(i => i.PurchaseOrder != null
+                                 && i.PurchaseOrder.JobCardId == job.Id
+                                 && (i.PurchaseOrder.Status == PurchaseOrderStatus.PartiallyReceived || i.PurchaseOrder.Status == PurchaseOrderStatus.Received))
+                        .AsNoTracking()
+                        .ToListAsync();
 
-                    var jobSubcontractingCost = await context.PurchaseOrders
-                        .Where(p => p.JobCardId == job.Id 
-                                 && p.PoType == PurchaseOrderType.Subcontracting
-                                 && p.Status == PurchaseOrderStatus.Received)
-                        .SumAsync(p => p.TotalAmount);
+                    var jobDirectPurchaseCost = jobReceivedPoItems
+                        .Where(i => i.PurchaseOrder!.PoType == PurchaseOrderType.DirectPurchase)
+                        .Sum(i => i.QuantityReceived * i.UnitCost);
+
+                    var jobSubcontractingCost = jobReceivedPoItems
+                        .Where(i => i.PurchaseOrder!.PoType == PurchaseOrderType.Subcontracting)
+                        .Sum(i => i.QuantityReceived * i.UnitCost);
 
                     var jobLinkedExpenses = await context.Expenses
                         .Where(e => e.JobCardId == job.Id)

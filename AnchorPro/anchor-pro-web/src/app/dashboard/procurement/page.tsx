@@ -2,7 +2,7 @@
 
 import { Plus, Search, FileText, MoreHorizontal, Zap, Truck, Trash2, X, PackageCheck, ChevronDown, ChevronUp, ClipboardList, Check, Ban, AlertCircle } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
-import { dashboardApi, procurementApi, departmentsApi } from '@/lib/api';
+import { dashboardApi, procurementApi, departmentsApi, projectsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { useDictionary } from '@/lib/DictionaryContext';
 import SlideOver from '@/components/SlideOver';
@@ -53,6 +53,9 @@ export default function ProcurementPage() {
   const [jobs, setJobs] = useState<any[]>([]);
   const [requisitions, setRequisitions] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
+  const [projects, setProjects] = useState<any[]>([]);
+  const [poWorkPackages, setPoWorkPackages] = useState<any[]>([]);
+  const [prWorkPackages, setPrWorkPackages] = useState<any[]>([]);
   
   const allowedDepartments = departments;
   const [loading, setLoading] = useState(true);
@@ -60,7 +63,7 @@ export default function ProcurementPage() {
   // PO form state
   const [isSlideOpen, setIsSlideOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [formData, setFormData] = useState({ supplierId: '', poType: 0, jobCardId: '', notes: '', items: [{ description: '', quantityOrdered: 1, unitCost: 0 }] });
+  const [formData, setFormData] = useState({ supplierId: '', poType: 0, jobCardId: '', projectId: '', workPackageId: '', notes: '', items: [{ description: '', quantityOrdered: 1, unitCost: 0 }] });
 
   // Supplier form state
   const [showSupplierForm, setShowSupplierForm] = useState(false);
@@ -76,8 +79,10 @@ export default function ProcurementPage() {
   // PR form state
   const [isPrSlideOpen, setIsPrSlideOpen] = useState(false);
   const [prFormData, setPrFormData] = useState({
-    type: 'operational', // 'operational' | 'departmental'
+    type: 'operational', // 'operational' | 'project' | 'departmental' | 'inventory'
     jobCardId: '',
+    projectId: '',
+    workPackageId: '',
     departmentId: '',
     notes: '',
     submitImmediately: true,
@@ -104,14 +109,16 @@ export default function ProcurementPage() {
       dashboardApi.getSuppliers(),
       dashboardApi.getJobCards(),
       procurementApi.getRequisitions(),
-      departmentsApi.getAll()
+      departmentsApi.getAll(),
+      projectsApi.getLookup().catch(() => []),
     ])
-      .then(([ordersData, suppliersData, jobsData, requisitionsData, departmentsData]) => {
+      .then(([ordersData, suppliersData, jobsData, requisitionsData, departmentsData, projectsList]) => {
         setOrders(ordersData || []);
         setSuppliers(suppliersData || []);
         setJobs(jobsData || []);
         setRequisitions(requisitionsData || []);
         setDepartments(departmentsData || []);
+        setProjects((Array.isArray(projectsList) ? projectsList : []).filter((p: any) => p.status !== 4 && p.status !== 5));
       })
       .catch(err => console.error("Failed to load data", err))
       .finally(() => setLoading(false));
@@ -120,6 +127,18 @@ export default function ProcurementPage() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    if (!formData.projectId) { setPoWorkPackages([]); return; }
+    const found = projects.find((p: any) => String(p.id) === String(formData.projectId));
+    setPoWorkPackages(found?.workPackages || []);
+  }, [formData.projectId, projects]);
+
+  useEffect(() => {
+    if (!prFormData.projectId) { setPrWorkPackages([]); return; }
+    const found = projects.find((p: any) => String(p.id) === String(prFormData.projectId));
+    setPrWorkPackages(found?.workPackages || []);
+  }, [prFormData.projectId, projects]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,11 +150,17 @@ export default function ProcurementPage() {
         supplierId: parseInt(formData.supplierId),
         poType: formData.poType,
         jobCardId: formData.jobCardId ? parseInt(formData.jobCardId) : undefined,
+        projectId: formData.projectId ? parseInt(formData.projectId) : undefined,
+        workPackageId: formData.workPackageId ? parseInt(formData.workPackageId) : undefined,
         notes: formData.notes || undefined,
-        items: formData.items
+        items: formData.items.map(i => ({
+          ...i,
+          projectId: formData.projectId ? parseInt(formData.projectId) : undefined,
+          workPackageId: formData.workPackageId ? parseInt(formData.workPackageId) : undefined,
+        }))
       });
       setIsSlideOpen(false);
-      setFormData({ supplierId: '', poType: 0, jobCardId: '', notes: '', items: [{ description: '', quantityOrdered: 1, unitCost: 0 }] });
+      setFormData({ supplierId: '', poType: 0, jobCardId: '', projectId: '', workPackageId: '', notes: '', items: [{ description: '', quantityOrdered: 1, unitCost: 0 }] });
       fetchData();
     } catch (err) {
       alert("Failed to raise PO");
@@ -218,13 +243,17 @@ export default function ProcurementPage() {
           requisitionNumber: 'TEMP',
           requestedById: 'TEMP',
           jobCardId: prFormData.type === 'operational' && prFormData.jobCardId ? parseInt(prFormData.jobCardId) : null,
+          projectId: (prFormData.type === 'project' || prFormData.type === 'operational') && prFormData.projectId ? parseInt(prFormData.projectId) : null,
+          workPackageId: (prFormData.type === 'project' || prFormData.type === 'operational') && prFormData.workPackageId ? parseInt(prFormData.workPackageId) : null,
           departmentId: prFormData.type === 'departmental' && prFormData.departmentId ? parseInt(prFormData.departmentId) : null,
           notes: prFormData.notes || null,
         },
         items: prFormData.items.map(i => ({
           description: i.description,
           quantityRequested: i.quantityRequested,
-          estimatedUnitCost: i.estimatedUnitCost
+          estimatedUnitCost: i.estimatedUnitCost,
+          projectId: (prFormData.type === 'project' || prFormData.type === 'operational') && prFormData.projectId ? parseInt(prFormData.projectId) : null,
+          workPackageId: (prFormData.type === 'project' || prFormData.type === 'operational') && prFormData.workPackageId ? parseInt(prFormData.workPackageId) : null,
         })),
         submitImmediately: prFormData.submitImmediately
       });
@@ -232,6 +261,8 @@ export default function ProcurementPage() {
       setPrFormData({
         type: 'operational',
         jobCardId: '',
+        projectId: '',
+        workPackageId: '',
         departmentId: user?.departmentId ? String(user.departmentId) : '',
         notes: '',
         submitImmediately: true,
@@ -432,13 +463,33 @@ export default function ProcurementPage() {
           </div>
 
           {(formData.poType === 1 || formData.poType === 2) && (
-            <div className="form-field">
-              <label className="form-label">Linked Job Card <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
-              <select className="form-select" value={formData.jobCardId} onChange={e => setFormData({...formData, jobCardId: e.target.value})}>
-                <option value="">— Not linked to a job —</option>
-                {jobs.map((j: any) => <option key={j.id} value={j.id}>{j.jobNumber} · {j.equipment?.name ?? ''}</option>)}
-              </select>
-            </div>
+            <>
+              <div className="form-field">
+                <label className="form-label">Linked Job Card <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                <select className="form-select" value={formData.jobCardId} onChange={e => setFormData({...formData, jobCardId: e.target.value})}>
+                  <option value="">— Not linked to a job —</option>
+                  {jobs.map((j: any) => <option key={j.id} value={j.id}>{j.jobNumber} · {j.equipment?.name ?? 'Project Job'}</option>)}
+                </select>
+              </div>
+              {projects.length > 0 && (
+                <div className="form-row">
+                  <div className="form-field">
+                    <label className="form-label">Linked Project <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                    <select className="form-select" value={formData.projectId} onChange={e => setFormData({...formData, projectId: e.target.value, workPackageId: ''})}>
+                      <option value="">— None —</option>
+                      {projects.map((p: any) => <option key={p.id} value={p.id}>{p.projectCode} — {p.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label className="form-label">Work Package <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                    <select className="form-select" disabled={!formData.projectId} value={formData.workPackageId} onChange={e => setFormData({...formData, workPackageId: e.target.value})}>
+                      <option value="">— Project-level —</option>
+                      {poWorkPackages.map((wp: any) => <option key={wp.id} value={wp.id}>{wp.code} — {wp.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           <div className="form-field">
@@ -487,8 +538,9 @@ export default function ProcurementPage() {
         <form onSubmit={handlePrSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="form-field">
             <label className="form-label">Requisition Type</label>
-            <select className="form-select" value={prFormData.type} onChange={e => setPrFormData({ ...prFormData, type: e.target.value, jobCardId: '', departmentId: '' })}>
+            <select className="form-select" value={prFormData.type} onChange={e => setPrFormData({ ...prFormData, type: e.target.value, jobCardId: '', projectId: '', workPackageId: '', departmentId: '' })}>
               <option value="operational">Operational (Job Card Part)</option>
+              <option value="project">Project Direct Purchase (Work Package)</option>
               <option value="departmental">Department Overhead (Overhead Expenses)</option>
               <option value="inventory">Inventory Replenishment (Warehouse Stock)</option>
             </select>
@@ -500,9 +552,30 @@ export default function ProcurementPage() {
               <select className="form-select" required value={prFormData.jobCardId} onChange={e => setPrFormData({ ...prFormData, jobCardId: e.target.value })}>
                 <option value="">Select a job card...</option>
                 {jobs.map((j: any) => (
-                  <option key={j.id} value={j.id}>{j.jobNumber} · {j.equipment?.name ?? ''} · {j.description}</option>
+                  <option key={j.id} value={j.id}>{j.jobNumber} · {j.equipment?.name ?? 'Project Job'} · {j.description}</option>
                 ))}
               </select>
+            </div>
+          ) : prFormData.type === 'project' ? (
+            <div className="form-row">
+              <div className="form-field">
+                <label className="form-label">Linked Project *</label>
+                <select className="form-select" required value={prFormData.projectId} onChange={e => setPrFormData({ ...prFormData, projectId: e.target.value, workPackageId: '' })}>
+                  <option value="">Select a project...</option>
+                  {projects.map((p: any) => (
+                    <option key={p.id} value={p.id}>{p.projectCode} — {p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-field">
+                <label className="form-label">Work Package <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                <select className="form-select" disabled={!prFormData.projectId} value={prFormData.workPackageId} onChange={e => setPrFormData({ ...prFormData, workPackageId: e.target.value })}>
+                  <option value="">Project-level</option>
+                  {prWorkPackages.map((wp: any) => (
+                    <option key={wp.id} value={wp.id}>{wp.code} — {wp.name}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           ) : prFormData.type === 'departmental' ? (
             <div className="form-field">

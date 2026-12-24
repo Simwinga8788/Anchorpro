@@ -126,10 +126,10 @@ namespace AnchorPro.Services
 
             // Fetch to memory to handle complex calculations and string filtering
             var data = await context.JobCards
-                .Where(j => j.TenantId == TenantId && j.Status == JobStatus.Completed && j.ActualEndDate >= startDate && j.ActualEndDate <= endDate)
+                .Where(j => j.TenantId == TenantId && j.EquipmentId.HasValue && j.Status == JobStatus.Completed && j.ActualEndDate >= startDate && j.ActualEndDate <= endDate)
                 .Select(j => new
                 {
-                    j.EquipmentId,
+                    EquipmentId = j.EquipmentId!.Value,
                     EquipmentName = j.Equipment != null ? j.Equipment.Name : "Unknown",
                     TypeCategory = j.JobType != null ? j.JobType.Category : JobTypeCategory.General,
                     j.ActualStartDate,

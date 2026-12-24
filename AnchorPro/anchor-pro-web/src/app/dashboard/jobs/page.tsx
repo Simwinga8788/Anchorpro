@@ -656,7 +656,7 @@ export default function JobCardsPage() {
                       <span style={{ color: 'var(--accent-blue)', fontWeight: 700, fontSize: 13 }}>{job.jobNumber}</span>
                     </div>
                   </td>
-                  <td style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{job.equipment?.name || 'Unknown'}</td>
+                  <td style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{job.equipment?.name || (job.projectId ? 'Project Job' : '—')}</td>
                   <td style={{ color: 'var(--text-secondary)', fontSize: 12, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {job.description || '—'}
                   </td>

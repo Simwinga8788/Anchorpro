@@ -15,7 +15,7 @@ namespace AnchorPro.Data.Entities
         public string Description { get; set; } = string.Empty;
 
         // Foreign Keys
-        public int EquipmentId { get; set; }
+        public int? EquipmentId { get; set; }
         public Equipment? Equipment { get; set; }
 
         public int JobTypeId { get; set; }
@@ -26,6 +26,13 @@ namespace AnchorPro.Data.Entities
 
         public int? ContractId { get; set; }
         public Contract? Contract { get; set; }
+
+        // Phase 7: Optional Project & Work Package linkage (nullable for standalone workshop jobs)
+        public int? ProjectId { get; set; }
+        public Project? Project { get; set; }
+
+        public int? WorkPackageId { get; set; }
+        public WorkPackage? WorkPackage { get; set; }
 
         // Scheduling
         public JobStatus Status { get; set; } = JobStatus.Unscheduled;

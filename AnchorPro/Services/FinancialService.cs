@@ -71,6 +71,7 @@ namespace AnchorPro.Services
             {
                 InvoiceNumber = !string.IsNullOrWhiteSpace(job.JobNumber) ? job.JobNumber.Trim().Replace("JOB", "INV") : $"INV-{job.Id}",
                 JobCardId = jobId,
+                ProjectId = job.ProjectId,
                 CustomerId = job.CustomerId,
                 InvoiceDate = DateTime.UtcNow,
                 DueDate = DateTime.UtcNow.AddDays(paymentTermsDays),
@@ -407,6 +408,23 @@ namespace AnchorPro.Services
 
             try
             {
+                // Phase 7: Auto-hydrate ProjectId from WorkPackageId and enforce single-owner invariant
+                if (expense.WorkPackageId.HasValue && !expense.ProjectId.HasValue)
+                {
+                    var wp = await context.WorkPackages.AsNoTracking().FirstOrDefaultAsync(w => w.Id == expense.WorkPackageId.Value);
+                    if (wp == null) throw new ArgumentException("Selected Work Package was not found.");
+                    expense.ProjectId = wp.ProjectId;
+                }
+                if (expense.JobCardId.HasValue && expense.ProjectId.HasValue)
+                {
+                    throw new ArgumentException("An expense cannot be linked directly to both a Job Card and a Project. Link it to the Job Card (which inherits its Project) or directly to the Project.");
+                }
+                if (expense.ProjectId.HasValue)
+                {
+                    var projExists = await context.Projects.AnyAsync(p => p.Id == expense.ProjectId.Value);
+                    if (!projExists) throw new ArgumentException("Selected Project was not found.");
+                }
+
                 expense.CreatedAt = DateTime.UtcNow;
                 expense.CreatedBy = userId;
                 expense.RecordedBy = userId;

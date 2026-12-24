@@ -27,6 +27,13 @@ namespace AnchorPro.Data.Entities
         public int? ContractId { get; set; }
         public Contract? Contract { get; set; }
 
+        // Phase 7: Optional Project & Milestone billing link
+        public int? ProjectId { get; set; }
+        public Project? Project { get; set; }
+
+        public int? ProjectMilestoneId { get; set; }
+        public ProjectMilestone? ProjectMilestone { get; set; }
+
         public DateTime InvoiceDate { get; set; } = DateTime.UtcNow;
         public DateTime? DueDate { get; set; }
 

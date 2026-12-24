@@ -279,7 +279,7 @@ namespace AnchorPro.Services
             {
                 Id = q.Id,
                 QuotationNumber = q.QuotationNumber,
-                JobCardId = q.JobCardId,
+                JobCardId = q.JobCardId ?? 0,
                 JobNumber = q.JobCard?.JobNumber,
                 CustomerId = q.CustomerId ?? q.JobCard?.CustomerId,
                 CustomerName = q.Customer?.Name ?? q.JobCard?.Customer?.Name,
@@ -856,7 +856,7 @@ namespace AnchorPro.Services
 
             var jobIds = jobs.Select(j => j.Id).ToList();
             var jobQuotes = await context.Quotations.AsNoTracking()
-                .Where(q => jobIds.Contains(q.JobCardId))
+                .Where(q => q.JobCardId.HasValue && jobIds.Contains(q.JobCardId.Value))
                 .ToListAsync();
             var jobInvoices = await context.Invoices.AsNoTracking()
                 .Where(i => i.JobCardId.HasValue && jobIds.Contains(i.JobCardId.Value) && i.PaymentStatus != InvoicePaymentStatus.Cancelled)

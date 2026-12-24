@@ -11,8 +11,12 @@ namespace AnchorPro.Data.Entities
         [MaxLength(30)]
         public string QuotationNumber { get; set; } = string.Empty;
 
-        public int JobCardId { get; set; }
+        public int? JobCardId { get; set; }
         public JobCard? JobCard { get; set; }
+
+        // Phase 7: Optional Project link (allows master project quotes & variation quotes via Custom Markup Builder)
+        public int? ProjectId { get; set; }
+        public Project? Project { get; set; }
 
         public int? CustomerId { get; set; }
         public Customer? Customer { get; set; }

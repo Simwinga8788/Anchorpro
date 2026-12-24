@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  LayoutDashboard, Briefcase, ClipboardList, CalendarRange, Clock, PauseCircle,
+  LayoutDashboard, Briefcase, FolderKanban, ClipboardList, CalendarRange, Clock, PauseCircle,
   ShieldCheck, Truck, Package, Wrench, ShoppingCart, Building2, FileText,
   Landmark, Receipt, BarChart3, Activity, Sparkles, Users, Shield, Settings,
   Globe, ChevronDown, LogOut, User, X
@@ -49,6 +49,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: 'Workshop Operations',
     defaultOpen: true,
     items: [
+      { href: '/dashboard/projects',      label: 'Projects',               icon: FolderKanban },
       { href: '/dashboard/jobs',          label: 'Job Cards',              icon: ClipboardList, dictKey: 'Job Cards' },
       { href: '/dashboard/planning',      label: 'Planning & Scheduling',  icon: CalendarRange },
       { href: '/dashboard/time-tracking', label: 'Labour & Time',          icon: Clock },

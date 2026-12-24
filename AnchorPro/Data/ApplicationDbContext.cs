@@ -88,6 +88,19 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Entities.TechnicianSkill> TechnicianSkills { get; set; }
     public DbSet<Entities.WorkShiftSchedule> WorkShiftSchedules { get; set; }
 
+    // Phase 7: Enterprise Project Management Integration
+    public DbSet<Entities.Project> Projects { get; set; }
+    public DbSet<Entities.ProjectPhase> ProjectPhases { get; set; }
+    public DbSet<Entities.WorkPackage> WorkPackages { get; set; }
+    public DbSet<Entities.ProjectMilestone> ProjectMilestones { get; set; }
+    public DbSet<Entities.ProjectBaseline> ProjectBaselines { get; set; }
+    public DbSet<Entities.ProjectChangeRequest> ProjectChangeRequests { get; set; }
+    public DbSet<Entities.ProjectHoldEvent> ProjectHoldEvents { get; set; }
+    public DbSet<Entities.ProjectRiskIssue> ProjectRisksAndIssues { get; set; }
+    public DbSet<Entities.ProjectDocument> ProjectDocuments { get; set; }
+    public DbSet<Entities.ProjectCloseout> ProjectCloseouts { get; set; }
+    public DbSet<Entities.ProjectCostAllocation> ProjectCostAllocations { get; set; }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder); // Must call base for Identity
@@ -568,6 +581,410 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             entity.HasIndex(w => new { w.TenantId, w.TechnicianId })
                 .IsUnique()
                 .HasDatabaseName("UX_WorkShiftSchedules_Tenant_Tech");
+        });
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // PHASE 7: ENTERPRISE PROJECT MANAGEMENT INTEGRATION
+        // ═══════════════════════════════════════════════════════════════════════
+
+        builder.Entity<Project>(entity =>
+        {
+            entity.Property<uint>("xmin").IsRowVersion();
+
+            entity.HasOne(p => p.Customer)
+                .WithMany()
+                .HasForeignKey(p => p.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(p => p.Contract)
+                .WithMany()
+                .HasForeignKey(p => p.ContractId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(p => p.ProjectManager)
+                .WithMany()
+                .HasForeignKey(p => p.ProjectManagerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(p => new { p.TenantId, p.ProjectCode })
+                .IsUnique()
+                .HasDatabaseName("UX_Projects_Tenant_Code");
+
+            entity.HasIndex(p => new { p.TenantId, p.Status })
+                .HasDatabaseName("IX_Projects_Tenant_Status");
+
+            entity.HasIndex(p => p.CustomerId)
+                .HasDatabaseName("IX_Projects_CustomerId");
+        });
+
+        builder.Entity<ProjectPhase>(entity =>
+        {
+            entity.HasOne(ph => ph.Project)
+                .WithMany(p => p.Phases)
+                .HasForeignKey(ph => ph.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(ph => ph.DependsOnPhase)
+                .WithMany()
+                .HasForeignKey(ph => ph.DependsOnPhaseId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(ph => new { ph.ProjectId, ph.Code })
+                .IsUnique()
+                .HasDatabaseName("UX_ProjectPhases_Project_Code");
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_ProjectPhases_NotSelfDependency",
+                "\"DependsOnPhaseId\" IS NULL OR \"DependsOnPhaseId\" <> \"Id\""));
+        });
+
+        builder.Entity<WorkPackage>(entity =>
+        {
+            entity.Property<uint>("xmin").IsRowVersion();
+
+            entity.HasOne(wp => wp.Project)
+                .WithMany(p => p.WorkPackages)
+                .HasForeignKey(wp => wp.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(wp => wp.ProjectPhase)
+                .WithMany(ph => ph.WorkPackages)
+                .HasForeignKey(wp => wp.ProjectPhaseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(wp => wp.ParentWorkPackage)
+                .WithMany(wp => wp.ChildWorkPackages)
+                .HasForeignKey(wp => wp.ParentWorkPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(wp => wp.DependsOnWorkPackage)
+                .WithMany()
+                .HasForeignKey(wp => wp.DependsOnWorkPackageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(wp => wp.Owner)
+                .WithMany()
+                .HasForeignKey(wp => wp.OwnerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(wp => new { wp.ProjectId, wp.Code })
+                .IsUnique()
+                .HasDatabaseName("UX_WorkPackages_Project_Code");
+
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_WorkPackages_NotSelfParent", "\"ParentWorkPackageId\" IS NULL OR \"ParentWorkPackageId\" <> \"Id\"");
+                t.HasCheckConstraint("CK_WorkPackages_NotSelfDependency", "\"DependsOnWorkPackageId\" IS NULL OR \"DependsOnWorkPackageId\" <> \"Id\"");
+            });
+        });
+
+        builder.Entity<ProjectMilestone>(entity =>
+        {
+            entity.HasOne(m => m.Project)
+                .WithMany(p => p.Milestones)
+                .HasForeignKey(m => m.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(m => m.ProjectPhase)
+                .WithMany()
+                .HasForeignKey(m => m.ProjectPhaseId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(m => m.WorkPackage)
+                .WithMany()
+                .HasForeignKey(m => m.WorkPackageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(m => m.LinkedInvoice)
+                .WithMany()
+                .HasForeignKey(m => m.LinkedInvoiceId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(m => new { m.ProjectId, m.MilestoneCode })
+                .IsUnique()
+                .HasDatabaseName("UX_ProjectMilestones_Project_Code");
+        });
+
+        builder.Entity<ProjectBaseline>(entity =>
+        {
+            entity.HasOne(b => b.Project)
+                .WithMany(p => p.Baselines)
+                .HasForeignKey(b => b.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(b => b.ChangeRequest)
+                .WithMany()
+                .HasForeignKey(b => b.ChangeRequestId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(b => new { b.ProjectId, b.BaselineNumber })
+                .IsUnique()
+                .HasDatabaseName("UX_ProjectBaselines_Project_Number");
+        });
+
+        builder.Entity<ProjectChangeRequest>(entity =>
+        {
+            entity.Property<uint>("xmin").IsRowVersion();
+
+            entity.HasOne(cr => cr.Project)
+                .WithMany(p => p.ChangeRequests)
+                .HasForeignKey(cr => cr.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(cr => cr.WorkPackage)
+                .WithMany()
+                .HasForeignKey(cr => cr.WorkPackageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(cr => cr.LinkedQuotation)
+                .WithMany()
+                .HasForeignKey(cr => cr.LinkedQuotationId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(cr => new { cr.ProjectId, cr.ChangeNumber })
+                .IsUnique()
+                .HasDatabaseName("UX_ProjectChangeRequests_Project_Number");
+        });
+
+        builder.Entity<ProjectHoldEvent>(entity =>
+        {
+            entity.HasOne(h => h.Project)
+                .WithMany(p => p.HoldEvents)
+                .HasForeignKey(h => h.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(h => h.ProjectId)
+                .IsUnique()
+                .HasFilter("\"ResumedAt\" IS NULL")
+                .HasDatabaseName("UX_ProjectHoldEvents_OneActivePerProject");
+        });
+
+        builder.Entity<ProjectRiskIssue>(entity =>
+        {
+            entity.HasOne(r => r.Project)
+                .WithMany(p => p.RisksAndIssues)
+                .HasForeignKey(r => r.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.WorkPackage)
+                .WithMany()
+                .HasForeignKey(r => r.WorkPackageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(r => r.Owner)
+                .WithMany()
+                .HasForeignKey(r => r.OwnerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(r => new { r.ProjectId, r.Code })
+                .IsUnique()
+                .HasDatabaseName("UX_ProjectRisksAndIssues_Project_Code");
+        });
+
+        builder.Entity<ProjectDocument>(entity =>
+        {
+            entity.HasOne(d => d.Project)
+                .WithMany(p => p.Documents)
+                .HasForeignKey(d => d.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(d => d.ProjectPhase)
+                .WithMany()
+                .HasForeignKey(d => d.ProjectPhaseId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(d => d.WorkPackage)
+                .WithMany()
+                .HasForeignKey(d => d.WorkPackageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(d => d.Milestone)
+                .WithMany()
+                .HasForeignKey(d => d.MilestoneId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(d => d.ChangeRequest)
+                .WithMany()
+                .HasForeignKey(d => d.ChangeRequestId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(d => d.SupersedesDocument)
+                .WithMany()
+                .HasForeignKey(d => d.SupersedesDocumentId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<ProjectCloseout>(entity =>
+        {
+            entity.HasOne(c => c.Project)
+                .WithOne(p => p.Closeout)
+                .HasForeignKey<ProjectCloseout>(c => c.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(c => c.ProjectId)
+                .IsUnique()
+                .HasDatabaseName("UX_ProjectCloseouts_ProjectId");
+        });
+
+        builder.Entity<ProjectCostAllocation>(entity =>
+        {
+            entity.HasOne(a => a.Expense)
+                .WithMany(e => e.ProjectAllocations)
+                .HasForeignKey(a => a.ExpenseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(a => a.Project)
+                .WithMany()
+                .HasForeignKey(a => a.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(a => a.WorkPackage)
+                .WithMany()
+                .HasForeignKey(a => a.WorkPackageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(a => new { a.TenantId, a.ProjectId })
+                .HasDatabaseName("IX_ProjectCostAllocations_Tenant_Project");
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_ProjectCostAllocations_ValidAmount",
+                "\"AllocatedAmount\" > 0 AND \"AllocationPercent\" > 0 AND \"AllocationPercent\" <= 100"));
+        });
+
+        // Additive Project / WorkPackage links on existing authoritative tables
+        builder.Entity<JobCard>(entity =>
+        {
+            entity.HasOne(j => j.Equipment)
+                .WithMany(e => e.JobCards)
+                .HasForeignKey(j => j.EquipmentId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(j => j.Project)
+                .WithMany()
+                .HasForeignKey(j => j.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(j => j.WorkPackage)
+                .WithMany()
+                .HasForeignKey(j => j.WorkPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(j => new { j.TenantId, j.ProjectId })
+                .HasDatabaseName("IX_JobCards_Tenant_Project");
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_JobCards_EquipmentOrProject",
+                "\"EquipmentId\" IS NOT NULL OR \"ProjectId\" IS NOT NULL"));
+        });
+
+        builder.Entity<PurchaseRequisition>(entity =>
+        {
+            entity.HasOne(r => r.Project)
+                .WithMany()
+                .HasForeignKey(r => r.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.WorkPackage)
+                .WithMany()
+                .HasForeignKey(r => r.WorkPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<PurchaseRequisitionItem>(entity =>
+        {
+            entity.HasOne(i => i.Project)
+                .WithMany()
+                .HasForeignKey(i => i.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(i => i.WorkPackage)
+                .WithMany()
+                .HasForeignKey(i => i.WorkPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<PurchaseOrder>(entity =>
+        {
+            entity.HasOne(po => po.Project)
+                .WithMany()
+                .HasForeignKey(po => po.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(po => po.WorkPackage)
+                .WithMany()
+                .HasForeignKey(po => po.WorkPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(po => new { po.TenantId, po.ProjectId })
+                .HasDatabaseName("IX_PurchaseOrders_Tenant_Project");
+        });
+
+        builder.Entity<PurchaseOrderItem>(entity =>
+        {
+            entity.HasOne(i => i.Project)
+                .WithMany()
+                .HasForeignKey(i => i.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(i => i.WorkPackage)
+                .WithMany()
+                .HasForeignKey(i => i.WorkPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<Expense>(entity =>
+        {
+            entity.HasOne(e => e.Project)
+                .WithMany()
+                .HasForeignKey(e => e.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(e => e.WorkPackage)
+                .WithMany()
+                .HasForeignKey(e => e.WorkPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(e => new { e.TenantId, e.ProjectId })
+                .HasDatabaseName("IX_Expenses_Tenant_Project");
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_Expenses_SingleOwner",
+                "NOT (\"JobCardId\" IS NOT NULL AND \"ProjectId\" IS NOT NULL)"));
+        });
+
+        builder.Entity<Quotation>(entity =>
+        {
+            entity.HasOne(q => q.JobCard)
+                .WithMany()
+                .HasForeignKey(q => q.JobCardId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(q => q.Project)
+                .WithMany()
+                .HasForeignKey(q => q.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_Quotations_JobOrProject",
+                "\"JobCardId\" IS NOT NULL OR \"ProjectId\" IS NOT NULL"));
+        });
+
+        builder.Entity<Invoice>(entity =>
+        {
+            entity.HasOne(i => i.Project)
+                .WithMany()
+                .HasForeignKey(i => i.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(i => i.ProjectMilestone)
+                .WithMany()
+                .HasForeignKey(i => i.ProjectMilestoneId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(i => new { i.TenantId, i.ProjectId })
+                .HasDatabaseName("IX_Invoices_Tenant_Project");
         });
     }
 

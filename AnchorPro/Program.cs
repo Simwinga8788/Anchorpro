@@ -141,6 +141,8 @@ builder.Services.AddScoped<AnchorPro.Services.Interfaces.IContractService, Ancho
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.ILabelService, AnchorPro.Services.LabelService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IToolService, AnchorPro.Services.ToolService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IHRService, AnchorPro.Services.HRService>();
+builder.Services.AddScoped<AnchorPro.Services.Interfaces.IProjectAggregationService, AnchorPro.Services.ProjectAggregationService>();
+builder.Services.AddScoped<AnchorPro.Services.Interfaces.IProjectService, AnchorPro.Services.ProjectService>();
 
 // API & Swagger
 builder.Services.AddControllers()
