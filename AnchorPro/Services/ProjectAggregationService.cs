@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -9,6 +10,7 @@ using AnchorPro.Data.Entities;
 using AnchorPro.Data.Enums;
 using AnchorPro.Data.Models;
 using AnchorPro.Services.Interfaces;
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 
 namespace AnchorPro.Services
@@ -1178,6 +1180,303 @@ namespace AnchorPro.Services
                     wp.RemainingBudget.ToString("F2", CultureInfo.InvariantCulture)));
             }
             return Encoding.UTF8.GetBytes(sb.ToString());
+        }
+
+        public async Task<byte[]> ExportProjectExcelAsync(int projectId)
+        {
+            var d = await GetProjectDossierAsync(projectId);
+            var fin = d.Financials;
+            var cur = d.Currency;
+            var moneyFmt = $"\"{cur} \"#,##0.00";
+
+            using var wb = new XLWorkbook();
+            var navy = XLColor.FromHtml("#0F172A");
+            var slateHeader = XLColor.FromHtml("#1E293B");
+            var subHeaderBg = XLColor.FromHtml("#E2E8F0");
+            var zebraBg = XLColor.FromHtml("#F8FAFC");
+            var totalBg = XLColor.FromHtml("#EFF6FF");
+            var borderColor = XLColor.FromHtml("#CBD5E1");
+
+            void StyleHeaderRow(IXLWorksheet ws, int row, int colCount)
+            {
+                var rng = ws.Range(row, 1, row, colCount);
+                rng.Style.Fill.BackgroundColor = slateHeader;
+                rng.Style.Font.FontColor = XLColor.White;
+                rng.Style.Font.Bold = true;
+                rng.Style.Font.FontSize = 10.5;
+                rng.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                rng.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                rng.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+                rng.Style.Border.OutsideBorderColor = slateHeader;
+                ws.Row(row).Height = 24;
+            }
+
+            void StyleBanner(IXLWorksheet ws, string title, string subtitle, int spanCols)
+            {
+                ws.Range(1, 1, 1, spanCols).Merge().Value = title;
+                ws.Range(1, 1, 1, spanCols).Style.Fill.BackgroundColor = navy;
+                ws.Range(1, 1, 1, spanCols).Style.Font.FontColor = XLColor.White;
+                ws.Range(1, 1, 1, spanCols).Style.Font.Bold = true;
+                ws.Range(1, 1, 1, spanCols).Style.Font.FontSize = 14;
+                ws.Range(1, 1, 1, spanCols).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                ws.Row(1).Height = 30;
+
+                ws.Range(2, 1, 2, spanCols).Merge().Value = subtitle;
+                ws.Range(2, 1, 2, spanCols).Style.Fill.BackgroundColor = subHeaderBg;
+                ws.Range(2, 1, 2, spanCols).Style.Font.FontColor = XLColor.FromHtml("#334155");
+                ws.Range(2, 1, 2, spanCols).Style.Font.FontSize = 10;
+                ws.Range(2, 1, 2, spanCols).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                ws.Row(2).Height = 20;
+            }
+
+            void AutoFitWithPadding(IXLWorksheet ws, int colCount, double minWidth = 14)
+            {
+                ws.Columns(1, colCount).AdjustToContents();
+                for (int c = 1; c <= colCount; c++)
+                {
+                    var col = ws.Column(c);
+                    col.Width = Math.Max(minWidth, Math.Min(48, col.Width + 4));
+                }
+            }
+
+            // ── SHEET 1: EXECUTIVE SUMMARY ──────────────────────────────────────
+            var s1 = wb.Worksheets.Add("Executive Summary");
+            StyleBanner(
+                s1,
+                $"ANCHOR PRO — PROJECT COST CONTROL REPORT ({d.ProjectCode})",
+                $"{d.Name}  |  Client: {d.CustomerName}  |  Status: {d.Status}  |  Generated: {DateTime.UtcNow:dd MMM yyyy HH:mm} UTC",
+                4);
+
+            int r = 4;
+            void AddSection(string heading)
+            {
+                s1.Range(r, 1, r, 4).Merge().Value = heading;
+                s1.Range(r, 1, r, 4).Style.Fill.BackgroundColor = slateHeader;
+                s1.Range(r, 1, r, 4).Style.Font.FontColor = XLColor.White;
+                s1.Range(r, 1, r, 4).Style.Font.Bold = true;
+                s1.Row(r).Height = 22;
+                r++;
+            }
+
+            void AddKvRow(string k1, object v1, string k2, object v2, bool v1Money = false, bool v2Money = false, bool bold = false)
+            {
+                s1.Cell(r, 1).Value = k1;
+                s1.Cell(r, 1).Style.Font.Bold = true;
+                s1.Cell(r, 1).Style.Fill.BackgroundColor = zebraBg;
+                s1.Cell(r, 2).Value = XLCellValue.FromObject(v1);
+                if (v1Money) s1.Cell(r, 2).Style.NumberFormat.Format = moneyFmt;
+
+                s1.Cell(r, 3).Value = k2;
+                s1.Cell(r, 3).Style.Font.Bold = true;
+                s1.Cell(r, 3).Style.Fill.BackgroundColor = zebraBg;
+                s1.Cell(r, 4).Value = XLCellValue.FromObject(v2);
+                if (v2Money) s1.Cell(r, 4).Style.NumberFormat.Format = moneyFmt;
+
+                if (bold)
+                {
+                    s1.Cell(r, 2).Style.Font.Bold = true;
+                    s1.Cell(r, 4).Style.Font.Bold = true;
+                    s1.Range(r, 1, r, 4).Style.Fill.BackgroundColor = totalBg;
+                }
+                s1.Range(r, 1, r, 4).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                s1.Range(r, 1, r, 4).Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+                s1.Range(r, 1, r, 4).Style.Border.OutsideBorderColor = borderColor;
+                s1.Range(r, 1, r, 4).Style.Border.InsideBorderColor = borderColor;
+                s1.Row(r).Height = 20;
+                r++;
+            }
+
+            AddSection("1. Project Profile & Schedule");
+            AddKvRow("Project Code", d.ProjectCode, "Project Name", d.Name);
+            AddKvRow("Client", d.CustomerName, "Project Manager", d.ProjectManagerName ?? "Unassigned");
+            AddKvRow("Status", d.Status.ToString(), "Active Baseline", d.IsBaselined ? $"Baseline {d.CurrentBaselineNumber}" : "Draft (Unbaselined)");
+            AddKvRow("Baseline Dates", $"{d.BaselineStartDate?.ToString("dd MMM yyyy") ?? "—"} to {d.BaselineEndDate?.ToString("dd MMM yyyy") ?? "—"}",
+                     "Current Planned", $"{d.PlannedStartDate?.ToString("dd MMM yyyy") ?? "—"} to {d.PlannedEndDate?.ToString("dd MMM yyyy") ?? "—"}");
+            AddKvRow("Schedule Variance", d.ScheduleVarianceDays.HasValue ? $"{(d.ScheduleVarianceDays >= 0 ? "+" : "")}{d.ScheduleVarianceDays} days" : "On baseline",
+                     "Weighted Progress", $"{d.Progress.WeightedProgressPercent:F1}% ({d.Progress.MethodLabel})");
+            r++;
+
+            AddSection($"2. Budget, Commitments & Cost Control ({cur})");
+            AddKvRow("Original Budget (BL-0)", fin.OriginalBudget, "Approved Change Orders", fin.ApprovedChangeOrderBudgetDelta, true, true);
+            AddKvRow("Revised Cost Budget", fin.RevisedBudget, "Committed (Open POs + Stock)", fin.TotalCommittedCost, true, true, true);
+            AddKvRow("Actual Labour", fin.ActualLabourCost, "Actual Inventory Materials", fin.ActualMaterialsCost, true, true);
+            AddKvRow("Actual Direct Purchases", fin.ActualDirectPurchaseCost, "Actual Subcontracting", fin.ActualSubcontractingCost, true, true);
+            AddKvRow("Direct & Job Expenses", fin.ActualDirectExpensesCost, "Shared Split Allocations", fin.ActualAllocatedExpensesCost, true, true);
+            AddKvRow("Total Actual / Accrued Spend", fin.TotalActualCost, "Total Exposure (Act + Comm)", fin.TotalExposure, true, true, true);
+            AddKvRow("Remaining Budget", fin.RemainingBudget, "Forecast at Completion (EAC)", fin.ForecastAtCompletion, true, true, true);
+            r++;
+
+            AddSection($"3. Commercial Revenue & Cash Position ({cur})");
+            AddKvRow("Contract Value", fin.ContractValue, "Gross Invoiced (Ex-Tax)", fin.GrossInvoicedRevenue, true, true);
+            AddKvRow("Credit Notes Issued", fin.CreditNotesIssued, "Net Invoiced Revenue", fin.NetInvoicedRevenue, true, true, true);
+            AddKvRow("Cash Received (Payments)", fin.CashReceived, "Outstanding Receivables (AR)", fin.OutstandingReceivables, true, true);
+            AddKvRow("Cash Disbursed (Outflow)", fin.CashDisbursed, "Net Cash Position", fin.NetCashPosition, true, true, true);
+            AddKvRow("Accrual Gross Margin", fin.AccrualGrossMargin, "Accrual Gross Margin %", $"{fin.AccrualGrossMarginPercent:F1}%", true, false, true);
+
+            AutoFitWithPadding(s1, 4, 24);
+
+            // ── SHEET 2: WORK PACKAGES (WBS) ────────────────────────────────────
+            var s2 = wb.Worksheets.Add("Work Packages (WBS)");
+            StyleBanner(s2, $"WORK PACKAGE COST CONTROL MATRIX — {d.ProjectCode}", $"All monetary columns in {cur}", 14);
+            var wpHeaders = new[]
+            {
+                "WBS Code", "Phase", "Work Package", "Status", "Planned Hrs", "Logged Hrs", "Progress %",
+                "Original Budget", "Revised Budget", "Committed", "Actual Labour", "Actual Mat/PO", "Actual Sub/Exp", "Remaining Budget"
+            };
+            for (int c = 0; c < wpHeaders.Length; c++) s2.Cell(4, c + 1).Value = wpHeaders[c];
+            StyleHeaderRow(s2, 4, wpHeaders.Length);
+
+            int wr = 5;
+            foreach (var wp in d.WorkPackages)
+            {
+                s2.Cell(wr, 1).Value = wp.Code;
+                s2.Cell(wr, 2).Value = wp.PhaseCode;
+                s2.Cell(wr, 3).Value = wp.Name;
+                s2.Cell(wr, 4).Value = wp.Status.ToString();
+                s2.Cell(wr, 5).Value = wp.PlannedHours;
+                s2.Cell(wr, 6).Value = wp.ActualLoggedHours;
+                s2.Cell(wr, 7).Value = wp.CalculatedProgressPercent / 100m;
+                s2.Cell(wr, 7).Style.NumberFormat.Format = "0.0%";
+                s2.Cell(wr, 8).Value = wp.OriginalTotalBudget;
+                s2.Cell(wr, 9).Value = wp.RevisedTotalBudget;
+                s2.Cell(wr, 10).Value = wp.CommittedCost;
+                s2.Cell(wr, 11).Value = wp.ActualLabourCost;
+                s2.Cell(wr, 12).Value = wp.ActualMaterialsCost;
+                s2.Cell(wr, 13).Value = wp.ActualSubcontractingCost + wp.ActualExpensesCost;
+                s2.Cell(wr, 14).Value = wp.RemainingBudget;
+
+                for (int mc = 8; mc <= 14; mc++) s2.Cell(wr, mc).Style.NumberFormat.Format = moneyFmt;
+                if (wr % 2 == 0) s2.Range(wr, 1, wr, 14).Style.Fill.BackgroundColor = zebraBg;
+                s2.Range(wr, 1, wr, 14).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                s2.Range(wr, 1, wr, 14).Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+                s2.Range(wr, 1, wr, 14).Style.Border.OutsideBorderColor = borderColor;
+                s2.Range(wr, 1, wr, 14).Style.Border.InsideBorderColor = borderColor;
+                wr++;
+            }
+
+            // Totals row
+            s2.Cell(wr, 1).Value = "TOTAL";
+            s2.Cell(wr, 5).Value = d.WorkPackages.Sum(w => w.PlannedHours);
+            s2.Cell(wr, 6).Value = d.WorkPackages.Sum(w => w.ActualLoggedHours);
+            s2.Cell(wr, 7).Value = d.Progress.WeightedProgressPercent / 100m;
+            s2.Cell(wr, 7).Style.NumberFormat.Format = "0.0%";
+            s2.Cell(wr, 8).Value = d.WorkPackages.Sum(w => w.OriginalTotalBudget);
+            s2.Cell(wr, 9).Value = d.WorkPackages.Sum(w => w.RevisedTotalBudget);
+            s2.Cell(wr, 10).Value = d.WorkPackages.Sum(w => w.CommittedCost);
+            s2.Cell(wr, 11).Value = d.WorkPackages.Sum(w => w.ActualLabourCost);
+            s2.Cell(wr, 12).Value = d.WorkPackages.Sum(w => w.ActualMaterialsCost);
+            s2.Cell(wr, 13).Value = d.WorkPackages.Sum(w => w.ActualSubcontractingCost + w.ActualExpensesCost);
+            s2.Cell(wr, 14).Value = d.WorkPackages.Sum(w => w.RemainingBudget);
+            for (int mc = 8; mc <= 14; mc++) s2.Cell(wr, mc).Style.NumberFormat.Format = moneyFmt;
+            s2.Range(wr, 1, wr, 14).Style.Font.Bold = true;
+            s2.Range(wr, 1, wr, 14).Style.Fill.BackgroundColor = totalBg;
+            s2.Row(wr).Height = 22;
+            s2.SheetView.FreezeRows(4);
+            AutoFitWithPadding(s2, 14, 14);
+
+            // ── SHEET 3: PROCUREMENT & EXPENSES ─────────────────────────────────
+            var s3 = wb.Worksheets.Add("Procurement & Expenses");
+            StyleBanner(s3, $"PROCUREMENT COMMITMENTS & PROJECT EXPENSES — {d.ProjectCode}", $"Authoritative PO lines & Expense allocations ({cur})", 8);
+
+            var poHeaders = new[] { "PO #", "Supplier", "Status", "Work Package", "Description", "Qty Rec / Ord", "Committed", "Accrued" };
+            for (int c = 0; c < poHeaders.Length; c++) s3.Cell(4, c + 1).Value = poHeaders[c];
+            StyleHeaderRow(s3, 4, 8);
+
+            int pr = 5;
+            foreach (var l in d.ProcurementLines)
+            {
+                s3.Cell(pr, 1).Value = l.PoNumber;
+                s3.Cell(pr, 2).Value = l.SupplierName;
+                s3.Cell(pr, 3).Value = l.Status;
+                s3.Cell(pr, 4).Value = l.WorkPackageCode ?? "—";
+                s3.Cell(pr, 5).Value = l.Description;
+                s3.Cell(pr, 6).Value = $"{l.QuantityReceived} / {l.QuantityOrdered}";
+                s3.Cell(pr, 7).Value = l.CommittedAmount;
+                s3.Cell(pr, 8).Value = l.AccruedAmount;
+                s3.Cell(pr, 7).Style.NumberFormat.Format = moneyFmt;
+                s3.Cell(pr, 8).Style.NumberFormat.Format = moneyFmt;
+                if (pr % 2 == 0) s3.Range(pr, 1, pr, 8).Style.Fill.BackgroundColor = zebraBg;
+                pr++;
+            }
+            s3.Cell(pr, 1).Value = "PO SUBTOTAL";
+            s3.Cell(pr, 7).Value = d.ProcurementLines.Sum(l => l.CommittedAmount);
+            s3.Cell(pr, 8).Value = d.ProcurementLines.Sum(l => l.AccruedAmount);
+            s3.Cell(pr, 7).Style.NumberFormat.Format = moneyFmt;
+            s3.Cell(pr, 8).Style.NumberFormat.Format = moneyFmt;
+            s3.Range(pr, 1, pr, 8).Style.Font.Bold = true;
+            s3.Range(pr, 1, pr, 8).Style.Fill.BackgroundColor = totalBg;
+            pr += 2;
+
+            var expHeaders = new[] { "Date", "Attribution", "Category", "Work Package", "Description", "Share %", "Full Expense", "Attributed Amount" };
+            for (int c = 0; c < expHeaders.Length; c++) s3.Cell(pr, c + 1).Value = expHeaders[c];
+            StyleHeaderRow(s3, pr, 8);
+            pr++;
+            foreach (var e in d.Expenses)
+            {
+                s3.Cell(pr, 1).Value = e.ExpenseDate.ToString("dd MMM yyyy");
+                s3.Cell(pr, 2).Value = e.AttributionType;
+                s3.Cell(pr, 3).Value = e.Category;
+                s3.Cell(pr, 4).Value = e.WorkPackageCode ?? "—";
+                s3.Cell(pr, 5).Value = e.Description;
+                s3.Cell(pr, 6).Value = e.AllocationPercent / 100m;
+                s3.Cell(pr, 6).Style.NumberFormat.Format = "0.0%";
+                s3.Cell(pr, 7).Value = e.FullExpenseAmount;
+                s3.Cell(pr, 8).Value = e.AttributedAmount;
+                s3.Cell(pr, 7).Style.NumberFormat.Format = moneyFmt;
+                s3.Cell(pr, 8).Style.NumberFormat.Format = moneyFmt;
+                pr++;
+            }
+            s3.Cell(pr, 1).Value = "EXPENSE SUBTOTAL";
+            s3.Cell(pr, 8).Value = d.Expenses.Sum(e => e.AttributedAmount);
+            s3.Cell(pr, 8).Style.NumberFormat.Format = moneyFmt;
+            s3.Range(pr, 1, pr, 8).Style.Font.Bold = true;
+            s3.Range(pr, 1, pr, 8).Style.Fill.BackgroundColor = totalBg;
+            AutoFitWithPadding(s3, 8, 15);
+
+            // ── SHEET 4: MILESTONES, CHANGES & BILLING ──────────────────────────
+            var s4 = wb.Worksheets.Add("Milestones & Changes");
+            StyleBanner(s4, $"MILESTONES, CHANGE REQUESTS & INVOICES — {d.ProjectCode}", $"Commercial governance & billing record ({cur})", 7);
+
+            var msHeaders = new[] { "Code", "Milestone", "Planned Date", "Actual Date", "Status", "Billable Amount", "Invoice #" };
+            for (int c = 0; c < msHeaders.Length; c++) s4.Cell(4, c + 1).Value = msHeaders[c];
+            StyleHeaderRow(s4, 4, 7);
+            int gr = 5;
+            foreach (var m in d.Milestones)
+            {
+                s4.Cell(gr, 1).Value = m.MilestoneCode;
+                s4.Cell(gr, 2).Value = m.Name;
+                s4.Cell(gr, 3).Value = m.PlannedDate.ToString("dd MMM yyyy");
+                s4.Cell(gr, 4).Value = m.ActualDate?.ToString("dd MMM yyyy") ?? "—";
+                s4.Cell(gr, 5).Value = m.Status.ToString();
+                s4.Cell(gr, 6).Value = m.BillingAmount ?? 0m;
+                s4.Cell(gr, 6).Style.NumberFormat.Format = moneyFmt;
+                s4.Cell(gr, 7).Value = m.LinkedInvoiceNumber ?? "—";
+                gr++;
+            }
+            gr += 2;
+
+            var crHeaders = new[] { "CR #", "Title", "Type", "Status", "Cost Impact", "Revenue Impact", "Schedule Days" };
+            for (int c = 0; c < crHeaders.Length; c++) s4.Cell(gr, c + 1).Value = crHeaders[c];
+            StyleHeaderRow(s4, gr, 7);
+            gr++;
+            foreach (var cr in d.ChangeRequests)
+            {
+                s4.Cell(gr, 1).Value = cr.ChangeNumber;
+                s4.Cell(gr, 2).Value = cr.Title;
+                s4.Cell(gr, 3).Value = cr.ChangeType.ToString();
+                s4.Cell(gr, 4).Value = cr.Status.ToString();
+                s4.Cell(gr, 5).Value = cr.TotalCostImpact;
+                s4.Cell(gr, 6).Value = cr.RevenueImpact;
+                s4.Cell(gr, 7).Value = cr.ScheduleImpactDays;
+                s4.Cell(gr, 5).Style.NumberFormat.Format = moneyFmt;
+                s4.Cell(gr, 6).Style.NumberFormat.Format = moneyFmt;
+                gr++;
+            }
+            AutoFitWithPadding(s4, 7, 16);
+
+            using var msStream = new MemoryStream();
+            wb.SaveAs(msStream);
+            return msStream.ToArray();
         }
     }
 }

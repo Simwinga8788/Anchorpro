@@ -10,6 +10,7 @@ namespace AnchorPro.Services.Interfaces
         Task<List<ProjectLookupDto>> GetLookupAsync();
         Task<ProjectDossierDto> GetProjectDossierAsync(int projectId);
         Task<byte[]> ExportProjectCsvAsync(int projectId);
+        Task<byte[]> ExportProjectExcelAsync(int projectId);
     }
 
     public interface IProjectService

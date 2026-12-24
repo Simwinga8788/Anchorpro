@@ -70,6 +70,20 @@ namespace AnchorPro.Controllers
             catch (Exception ex) { return HandleError(ex); }
         }
 
+        [HttpGet("{id:int}/export-excel")]
+        public async Task<IActionResult> ExportExcel(int id)
+        {
+            try
+            {
+                var bytes = await _aggregation.ExportProjectExcelAsync(id);
+                return File(
+                    bytes,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    $"project-{id}-cost-control-{DateTime.UtcNow:yyyyMMdd}.xlsx");
+            }
+            catch (Exception ex) { return HandleError(ex); }
+        }
+
         // ── PROJECT LIFECYCLE & BASELINES ─────────────────────────────────────
 
         [HttpPost]

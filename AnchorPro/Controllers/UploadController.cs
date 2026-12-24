@@ -31,12 +31,16 @@ namespace AnchorPro.Controllers
             "image/webp",                         // WebP
             "image/bmp",                          // BMP
             "image/tiff",                         // TIFF
-            // Documents
+            // Documents & Engineering Packs
             "application/pdf",
             "application/msword",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "application/vnd.ms-excel",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-powerpoint",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/zip",
+            "application/x-zip-compressed",
             "text/plain", "text/csv",
             // Video (phone recordings)
             "video/mp4", "video/quicktime",       // .mp4, .mov
@@ -61,7 +65,16 @@ namespace AnchorPro.Controllers
             {".mov",  "video/quicktime"},
             {".3gp",  "video/3gpp"},
             {".csv",  "text/csv"},
-            {".txt",  "text/plain"}
+            {".txt",  "text/plain"},
+            {".doc",  "application/msword"},
+            {".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+            {".xls",  "application/vnd.ms-excel"},
+            {".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+            {".ppt",  "application/vnd.ms-powerpoint"},
+            {".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+            {".zip",  "application/zip"},
+            {".dwg",  "application/octet-stream"},
+            {".dxf",  "application/octet-stream"}
         };
 
         public UploadController(IFileService fileService, IJobCardService jobService)
@@ -128,7 +141,7 @@ namespace AnchorPro.Controllers
         /// as a static file: GET http://localhost:5165/uploads/{folder}/filename.pdf
         /// </summary>
         [HttpPost]
-        [RequestSizeLimit(10 * 1024 * 1024)] // 10 MB
+        [RequestSizeLimit(25 * 1024 * 1024)] // 25 MB
         public async Task<ActionResult> UploadFile(
             IFormFile file,
             [FromQuery] string folder = "general")

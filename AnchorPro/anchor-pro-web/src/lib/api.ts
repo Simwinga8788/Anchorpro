@@ -737,11 +737,15 @@ export const toolsApi = {
 
 // ─── Upload API ── /api/upload ─────────────────────────────────────────────────
 export const uploadApi = {
-  upload:               (file: File) => {
+  upload:               (file: File, folder = 'general') => {
     const form = new FormData();
     form.append('file', file);
-    return fetch(`${API_BASE}/api/upload`, { method: 'POST', credentials: 'include', body: form })
-      .then(r => r.ok ? r.json() : Promise.reject(new Error(`Upload error ${r.status}`)));
+    return fetch(`${API_BASE}/api/upload?folder=${encodeURIComponent(folder)}`, { method: 'POST', credentials: 'include', body: form })
+      .then(async r => {
+        if (r.ok) return r.json();
+        const txt = await r.text().catch(() => '');
+        return Promise.reject(new Error(txt || `Upload error ${r.status}`));
+      });
   },
   uploadJobAttachment:  (jobId: number, file: File) => {
     const form = new FormData();
@@ -958,6 +962,7 @@ export const projectsApi = {
   getLookup: () => apiFetch<any[]>('/api/projects/lookup'),
   getDossier: (id: number) => apiFetch<any>(`/api/projects/${id}/dossier`),
   exportCsvUrl: (id: number) => `${API_BASE}/api/projects/${id}/export-csv`,
+  exportExcelUrl: (id: number) => `${API_BASE}/api/projects/${id}/export-excel`,
 
   // Lifecycle & Baselines
   create: (data: any) => apiPost<any>('/api/projects', data),
