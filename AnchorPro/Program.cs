@@ -115,6 +115,7 @@ builder.Services.AddScoped<AnchorPro.Services.Interfaces.IJobTaskService, Anchor
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IReferenceDataService, AnchorPro.Services.ReferenceDataService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IDowntimeService, AnchorPro.Services.DowntimeService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IReportingService, AnchorPro.Services.ReportingService>();
+builder.Services.AddScoped<AnchorPro.Services.Interfaces.IBiReportingService, AnchorPro.Services.BiReportingService>();
 builder.Services.AddHostedService<AnchorPro.Services.ReportingWorker>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IDashboardService, AnchorPro.Services.DashboardService>();
 builder.Services.AddScoped<IDemoDataService, DemoDataService>();

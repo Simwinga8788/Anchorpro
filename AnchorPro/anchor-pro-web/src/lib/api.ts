@@ -923,6 +923,20 @@ export const planningApi = {
   upsertShift:    (data: any)                    => apiPut<any>('/api/planning/shifts', data),
 };
 
+// ─── Unified 5-Suite BI & Global Search API (Phase 5) ── /api/bi + /api/search ─
+export const biApi = {
+  search: (q: string) => apiFetch<any>(`/api/search?q=${encodeURIComponent(q)}`),
+  getSuiteReport: (suite: string, params?: Record<string, string>) => {
+    const p = new URLSearchParams({ suite, ...(params || {}) });
+    return apiFetch<any>(`/api/bi/reports?${p.toString()}`);
+  },
+  exportSuiteCsvUrl: (suite: string, params?: Record<string, string>) => {
+    const p = new URLSearchParams({ suite, ...(params || {}) });
+    return `${API_BASE}/api/bi/reports/export-csv?${p.toString()}`;
+  },
+};
+
+
 
 
 

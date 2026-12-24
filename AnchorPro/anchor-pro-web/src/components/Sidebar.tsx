@@ -37,10 +37,11 @@ const navSections = [
     ]
   },
   {
-    label: 'Finance',
+    label: 'Finance & BI',
     items: [
       { href: '/dashboard/finance',      label: 'Cashbook & Payables',  icon: DollarSign },
       { href: '/dashboard/invoices',     label: 'Invoices & Billing',   icon: DollarSign },
+      { href: '/dashboard/reports',      label: 'Reports & BI Hub',     icon: BarChart3 },
       { href: '/dashboard/intelligence', label: 'Intelligence',         icon: TrendingUp },
     ]
   },

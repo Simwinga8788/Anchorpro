@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useDictionary } from '@/lib/DictionaryContext';
 import {
   TrendingUp, TrendingDown, Wrench, AlertTriangle,
@@ -137,6 +138,22 @@ export default function DashboardPage() {
             <Zap size={13} /> Create Job
           </button>
         </div>
+      </div>
+
+      {/* ── Operations Command Quick Links ── */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+        {[
+          { href: '/dashboard/planning',     label: 'Production Planner' },
+          { href: '/dashboard/assets',       label: 'Fleet 360° Registry' },
+          { href: '/dashboard/jobs',         label: 'Workshop Job Cards' },
+          { href: '/dashboard/finance',      label: 'Finance & Job Costing' },
+          { href: '/dashboard/reports',      label: '5-Suite BI Reports' },
+          { href: '/dashboard/intelligence', label: 'Operational Intelligence' },
+        ].map(link => (
+          <Link key={link.href} href={link.href} className="btn btn-secondary btn-sm" style={{ textDecoration: 'none', fontSize: 12 }}>
+            {link.label}
+          </Link>
+        ))}
       </div>
 
       {/* ── KPI Row — from /api/dashboard/stats ── */}

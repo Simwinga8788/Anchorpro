@@ -1,11 +1,13 @@
 'use client';
 
-import { Bell, Search, ChevronDown, Menu, Check, RefreshCw, LogOut, Settings, WifiOff } from 'lucide-react';
+import { Bell, Search, ChevronDown, Menu, Check, RefreshCw, LogOut, Settings, WifiOff, X, ArrowRight } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { useRouter } from 'next/navigation';
 import { useNotifications } from '@/lib/NotificationsContext';
 import { useAuth } from '@/lib/AuthContext';
 import { useDictionary } from '@/lib/DictionaryContext';
-import { adminAccessApi } from '@/lib/api';
+import { adminAccessApi, biApi } from '@/lib/api';
 
 interface TopbarProps {
   title: string;
@@ -21,6 +23,7 @@ const notifDotColor: Record<string, string> = {
 };
 
 export default function Topbar({ title, breadcrumb, onMenuToggle }: TopbarProps) {
+  const router = useRouter();
   const { notifications, unreadCount, markAllRead, markRead, refresh: refreshNotifs } = useNotifications();
   const { user, logout, isPlatformOwner } = useAuth();
   const { t, workspaceName } = useDictionary();
@@ -29,9 +32,61 @@ export default function Topbar({ title, breadcrumb, onMenuToggle }: TopbarProps)
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [tenants, setTenants] = useState<any[]>([]);
   const [isOffline, setIsOffline] = useState(false);
+
+  // Global Search (Ctrl+K) state
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const navigateToResult = (item: any) => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchResults([]);
+    setActiveIndex(0);
+    if (item?.route) router.push(item.route);
+  };
+
   const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
+
+  // Keyboard shortcut Ctrl+K / Cmd+K
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+        setTimeout(() => searchInputRef.current?.focus(), 40);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Debounced live search
+  useEffect(() => {
+    if (!searchOpen) return;
+    const q = searchQuery.trim();
+    if (!q) { setSearchResults([]); return; }
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await biApi.search(q);
+        setSearchResults(res?.results || []);
+        setActiveIndex(0);
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchOpen]);
 
   // Load tenants for platform owner workspace switcher
   useEffect(() => {
@@ -173,21 +228,112 @@ export default function Topbar({ title, breadcrumb, onMenuToggle }: TopbarProps)
           </div>
         )}
 
-        {/* Search */}
+        {/* Global Search Trigger (Ctrl+K) */}
         <div className="topbar-search-wrap" style={{ position: 'relative' }}>
-          <Search size={13} style={{
-            position: 'absolute', left: '10px', top: '50%',
-            transform: 'translateY(-50%)', color: 'var(--text-muted)'
-          }} />
-          <input
-            className="search-input"
-            placeholder={`Search Job #, ${t('Equipment', 'Equipment')}...`}
-            style={{ paddingLeft: '30px', width: '180px' }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') alert(`Searching for "${e.currentTarget.value}" across ${t('Equipment', 'Equipment')} Registry and Job Cards...`);
+          <button
+            type="button"
+            onClick={() => { setSearchOpen(true); setTimeout(() => searchInputRef.current?.focus(), 40); }}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+              height: 32, minWidth: 210, padding: '0 10px',
+              background: 'var(--bg-secondary)', border: '1px solid var(--border-default)',
+              borderRadius: 'var(--radius-md)', color: 'var(--text-muted)', fontSize: 12.5,
+              cursor: 'pointer',
             }}
-          />
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Search size={13} /> Search jobs, assets, quotes…
+            </span>
+            <kbd style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, border: '1px solid var(--border-default)', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+              Ctrl K
+            </kbd>
+          </button>
         </div>
+
+        {/* Global Search Command Palette Modal — portaled to document.body to escape topbar backdrop-filter containing block */}
+        {searchOpen && typeof document !== 'undefined' && createPortal(
+          <div
+            className="modal-overlay"
+            onClick={() => setSearchOpen(false)}
+            style={{ zIndex: 9999, paddingTop: 72, alignItems: 'flex-start' }}
+          >
+            <div className="modal-content" style={{ maxWidth: 580, width: '100%', margin: '0 auto' }} onClick={e => e.stopPropagation()}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
+                <Search size={16} style={{ color: 'var(--accent-blue)' }} />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'ArrowDown' && searchResults.length > 0) {
+                      e.preventDefault();
+                      setActiveIndex(i => (i + 1) % searchResults.length);
+                    } else if (e.key === 'ArrowUp' && searchResults.length > 0) {
+                      e.preventDefault();
+                      setActiveIndex(i => (i - 1 + searchResults.length) % searchResults.length);
+                    } else if (e.key === 'Enter' && searchResults.length > 0) {
+                      e.preventDefault();
+                      navigateToResult(searchResults[activeIndex] ?? searchResults[0]);
+                    }
+                  }}
+                  placeholder={`Search Job #, ${t('Equipment', 'Equipment')}, Fleet #, Customers, Quotes, Invoices...`}
+                  style={{ flex: 1, border: 'none', outline: 'none', fontSize: 14, background: 'transparent', color: 'var(--text-primary)' }}
+                />
+                <button type="button" className="modal-close" onClick={() => setSearchOpen(false)}><X size={15} /></button>
+              </div>
+              <div style={{ maxHeight: 400, overflowY: 'auto', padding: 10 }}>
+                {!searchQuery.trim() ? (
+                  <div style={{ padding: '24px 12px', textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    Type a job number (e.g. <code>1001</code>), fleet number (e.g. <code>EXC-490</code>), customer name, or invoice number.
+                  </div>
+                ) : searching ? (
+                  <div style={{ padding: '24px 12px', textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>Searching workspace...</div>
+                ) : searchResults.length === 0 ? (
+                  <div style={{ padding: '24px 12px', textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    No records matched &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {searchResults.map((item, idx) => {
+                      const isActive = idx === activeIndex;
+                      return (
+                        <button
+                          key={`${item.entityType}-${item.id}-${idx}`}
+                          type="button"
+                          onClick={() => navigateToResult(item)}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+                            padding: '9px 12px', borderRadius: 8,
+                            border: `1px solid ${isActive ? 'var(--border-default)' : 'transparent'}`,
+                            background: isActive ? 'var(--bg-hover)' : 'transparent',
+                            textAlign: 'left', cursor: 'pointer', width: '100%',
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span className="badge badge-blue" style={{ fontSize: 10 }}>{item.entityType}</span>
+                              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{item.title}</span>
+                            </div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {item.subtitle}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            {item.badge && <span className="badge badge-muted" style={{ fontSize: 10 }}>{item.badge}</span>}
+                            <ArrowRight size={13} style={{ color: 'var(--text-muted)' }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
         {/* Notifications */}
         <div ref={notifRef} style={{ position: 'relative' }}>
