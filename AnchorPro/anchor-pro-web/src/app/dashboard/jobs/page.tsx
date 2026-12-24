@@ -44,7 +44,7 @@ function JobDetailPanel({ job, technicians, isTechnician, onClose, onSaved }: {
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useDictionary();
+  const { t, formatMoney } = useDictionary();
   const { user } = useAuth();
   const [saving, setSaving] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState(false);
@@ -131,7 +131,7 @@ function JobDetailPanel({ job, technicians, isTechnician, onClose, onSaved }: {
           )}
           {job.totalCost > 0 && (
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-emerald)' }}>
-              K {job.totalCost.toLocaleString()}
+              {formatMoney(job.totalCost, 0)}
             </span>
           )}
         </div>
@@ -156,13 +156,13 @@ function JobDetailPanel({ job, technicians, isTechnician, onClose, onSaved }: {
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{row.desc}</div>
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 700, color: row.value > 0 ? row.color : 'var(--text-muted)' }}>
-                  K {(row.value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatMoney(row.value || 0, 2)}
                 </div>
               </div>
             ))}
             <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 4, paddingTop: 10, display: 'flex', justifyContent: 'space-between', padding: '8px 12px' }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Total Cost</span>
-              <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>K {(job.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>{formatMoney(job.totalCost || 0, 2)}</span>
             </div>
           </div>
         </div>
@@ -275,6 +275,7 @@ function JobDetailPanel({ job, technicians, isTechnician, onClose, onSaved }: {
 // ── Raise Subcontract Modal ────────────────────────────────────────────────────
 
 function SubcontractModal({ job, onClose, onSaved }: { job: any; onClose: () => void; onSaved: () => void }) {
+  const { currency } = useDictionary();
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -357,7 +358,7 @@ function SubcontractModal({ job, onClose, onSaved }: { job: any; onClose: () => 
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Estimated Cost (K)</label>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Estimated Cost ({currency})</label>
             <input style={fieldStyle} type="number" min="0" step="0.01"
               placeholder="0.00"
               value={form.estimatedCost}
@@ -386,7 +387,7 @@ function SubcontractModal({ job, onClose, onSaved }: { job: any; onClose: () => 
 
 export default function JobCardsPage() {
   const { isTechnician, user } = useAuth();
-  const { t } = useDictionary();
+  const { t, formatMoney } = useDictionary();
 
   const jobsLabel = t('Job Cards', 'Job Cards');
   const jobLabel = jobsLabel.endsWith('s') && !jobsLabel.toLowerCase().endsWith('ss') ? jobsLabel.slice(0, -1) : jobsLabel;
@@ -684,7 +685,7 @@ export default function JobCardsPage() {
                     </div>
                   </td>
                   <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--text-primary)' }}>
-                    {job.totalCost > 0 ? `K ${job.totalCost.toLocaleString()}` : '—'}
+                    {job.totalCost > 0 ? formatMoney(job.totalCost, 0) : '—'}
                   </td>
                   {!isTechnician && (
                     <td style={{ textAlign: 'right', position: 'relative' }} onClick={e => e.stopPropagation()}>
@@ -740,7 +741,7 @@ export default function JobCardsPage() {
         <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>Showing {filtered.length} of {jobs.length} records</span>
           <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-            Total Value: <strong style={{ color: 'var(--text-primary)' }}>K {filtered.reduce((a, j) => a + (j.totalCost || 0), 0).toLocaleString()}</strong>
+            Total Value: <strong style={{ color: 'var(--text-primary)' }}>{formatMoney(filtered.reduce((a, j) => a + (j.totalCost || 0), 0), 0)}</strong>
           </span>
         </div>
       </div>

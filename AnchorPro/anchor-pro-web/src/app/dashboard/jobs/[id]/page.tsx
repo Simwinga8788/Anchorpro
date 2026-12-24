@@ -982,7 +982,7 @@ export default function JobDetailPage() {
                               )}
                             </td>
                             <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                              K {totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              {formatMoney(totalCost)}
                             </td>
                             <td style={{ textAlign: 'right' }}>
                               <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -1079,7 +1079,7 @@ export default function JobDetailPage() {
                                 </div>
                               </td>
                               <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                K {pr.totalEstimatedAmount?.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                {formatMoney(pr.totalEstimatedAmount ?? 0)}
                               </td>
                             </tr>
                           );
@@ -1146,7 +1146,7 @@ export default function JobDetailPage() {
                             </span>
                           </td>
                           <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                            K {po.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            {formatMoney(po.totalAmount || 0, 2)}
                           </td>
                         </tr>
                       ))}
@@ -1362,7 +1362,7 @@ export default function JobDetailPage() {
                     <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{row.desc}</div>
                   </div>
                   <div style={{ fontSize: 14, fontWeight: 700, color: row.value > 0 ? row.color : 'var(--text-secondary)' }}>
-                    K {(row.value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {formatMoney(row.value || 0, 2)}
                   </div>
                 </div>
               ))}
@@ -1370,7 +1370,7 @@ export default function JobDetailPage() {
               <div style={{ borderTop: '1px solid var(--border-default)', marginTop: 8, paddingTop: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 8px' }}>
                   <span style={{ fontSize: 13, fontWeight: 700 }}>Total Cost</span>
-                  <span style={{ fontSize: 14, fontWeight: 700 }}>K {(job.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span style={{ fontSize: 14, fontWeight: 700 }}>{formatMoney(job.totalCost || 0, 2)}</span>
                 </div>
               </div>
             </div>
@@ -1432,7 +1432,7 @@ export default function JobDetailPage() {
                         }} />
                       </div>
                       <div className="form-field">
-                        <label className="form-label" style={{ fontSize: 11 }}>Est. Unit Cost (ZMW)</label>
+                        <label className="form-label" style={{ fontSize: 11 }}>Est. Unit Cost ({currency})</label>
                         <input type="number" min={0} step="0.01" className="form-input" required value={item.estimatedUnitCost} onChange={e => {
                           const copy = [...prForm.items]; copy[idx].estimatedUnitCost = parseFloat(e.target.value) || 0; setPrForm({ ...prForm, items: copy });
                         }} />
@@ -1445,7 +1445,7 @@ export default function JobDetailPage() {
               <div style={{ padding: 14, background: 'var(--surface-secondary)', borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>Total Estimated Amount:</span>
                 <span style={{ fontSize: 16, color: 'var(--accent-blue)', fontWeight: 700 }}>
-                  ZMW {prForm.items.reduce((sum, i) => sum + (i.quantityRequested * i.estimatedUnitCost), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatMoney(prForm.items.reduce((sum, i) => sum + (i.quantityRequested * i.estimatedUnitCost), 0), 2)}
                 </span>
               </div>
 
@@ -1618,13 +1618,13 @@ export default function JobDetailPage() {
                             onChange={e => setPartsMarkup(Math.max(0, parseFloat(e.target.value) || 0))}
                           />
                           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
-                            Base parts: K {(job?.partsCost || 0).toLocaleString()} → Markup: K {((job?.partsCost || 0) * (1 + partsMarkup / 100)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            Base parts: {formatMoney(job?.partsCost || 0, 0)} → Markup: {formatMoney((job?.partsCost || 0) * (1 + partsMarkup / 100))}
                           </div>
                         </div>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                           <div className="form-field">
-                            <label className="form-label" style={{ fontSize: 11 }}>Labor Rate (K/hr)</label>
+                            <label className="form-label" style={{ fontSize: 11 }}>Labor Rate ({currency}/hr)</label>
                             <input
                               type="number" step="1" min="0"
                               className="form-input"
@@ -1645,7 +1645,7 @@ export default function JobDetailPage() {
                           </div>
                         </div>
                         <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                          Labor Hours (Est): {job?.estimatedLaborHours || 0} hrs · Quoted Labor: K {((job?.estimatedLaborHours || 0) * laborBillingRate * (1 + laborMarkup / 100)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          Labor Hours (Est): {job?.estimatedLaborHours || 0} hrs · Quoted Labor: {formatMoney((job?.estimatedLaborHours || 0) * laborBillingRate * (1 + laborMarkup / 100), 2)}
                         </div>
                       </div>
                     )}
@@ -1686,15 +1686,15 @@ export default function JobDetailPage() {
                   <div style={{ marginTop: 8, padding: '10px 14px', background: 'var(--bg-primary)', borderRadius: 8, border: '1px solid var(--border-default)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                       <span style={{ color: 'var(--text-secondary)' }}>Negotiated Subtotal</span>
-                      <span style={{ fontWeight: 600 }}>K {quotation.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span style={{ fontWeight: 600 }}>{formatMoney(quotation.subtotal)}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                       <span style={{ color: 'var(--text-secondary)' }}>VAT ({quotation.taxRate}%)</span>
-                      <span style={{ color: 'var(--text-secondary)' }}>K {quotation.taxAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>{formatMoney(quotation.taxAmount)}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, borderTop: '1px solid var(--border-default)', paddingTop: 8 }}>
                       <span>Total Quote Amount</span>
-                      <span style={{ color: 'var(--accent-indigo)' }}>K {quotation.total.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span style={{ color: 'var(--accent-indigo)' }}>{formatMoney(quotation.total)}</span>
                     </div>
                     {quotation.notes && (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', paddingTop: 8, fontStyle: 'italic' }}>
@@ -1874,6 +1874,7 @@ export default function JobDetailPage() {
 
 // ── Subcontract Modal Component ──
 function SubcontractModal({ job, onClose, onSaved }: { job: any; onClose: () => void; onSaved: () => void }) {
+  const { currency } = useDictionary();
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -2053,7 +2054,7 @@ function SubcontractModal({ job, onClose, onSaved }: { job: any; onClose: () => 
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Estimated Cost (ZMW)</label>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Estimated Cost ({currency})</label>
             <input style={fieldStyle} type="number" min="0" step="0.01"
               placeholder="0.00"
               value={form.estimatedCost}

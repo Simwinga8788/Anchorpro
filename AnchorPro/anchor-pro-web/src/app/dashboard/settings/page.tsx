@@ -182,7 +182,7 @@ Employee: {{EmployeeName}} (the "Employee")
 The Employer agrees to employ the Employee as a {{JobTitle}}. The Employee will perform duties as assigned by the Employer.
 
 2. COMPENSATION
-The Employee will be paid a monthly salary of ZMW {{Salary}}.
+The Employee will be paid a monthly salary of {{Currency}} {{Salary}}.
 
 3. WORKING HOURS
 Standard working hours are {{WorkingHours}} hours per month.

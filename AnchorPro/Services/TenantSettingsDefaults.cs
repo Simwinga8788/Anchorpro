@@ -123,6 +123,7 @@ namespace AnchorPro.Services
             switch (key)
             {
                 case "Org.Currency":
+                case "Platform.Currency":
                     if (!Regex.IsMatch(trimmed, "^[A-Z]{3}$"))
                         throw new ArgumentException("Currency must be a valid 3-letter ISO code (e.g. ZMW, USD, ZAR, GBP, EUR).");
                     break;

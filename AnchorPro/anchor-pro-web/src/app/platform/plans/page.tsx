@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Edit2, RefreshCw, Loader2 } from 'lucide-react';
-import { subscriptionsApi } from '@/lib/api';
+import { subscriptionsApi, settingsApi } from '@/lib/api';
 import Modal from '@/components/Modal';
 
 const PLAN_COLORS = ['var(--accent-blue)', 'var(--accent-violet)', 'var(--accent-emerald)', 'var(--accent-amber)'];
@@ -19,6 +19,7 @@ function Skeleton({ h = 16, w = '100%' }: { h?: number; w?: string }) {
 
 export default function PlansPage() {
   const [plans, setPlans]     = useState<any[]>([]);
+  const [platformCurrency, setPlatformCurrency] = useState('ZMW');
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState<string | null>(null);
 
@@ -28,8 +29,16 @@ export default function PlansPage() {
 
   const load = () => {
     setLoading(true);
-    subscriptionsApi.getPlans()
-      .then(data => { setPlans(Array.isArray(data) ? data : []); setError(null); })
+    Promise.all([
+      subscriptionsApi.getPlans(),
+      settingsApi.getGlobal().catch(() => []),
+    ])
+      .then(([data, globals]) => {
+        setPlans(Array.isArray(data) ? data : []);
+        const cur = Array.isArray(globals) ? globals.find((s: any) => s.key === 'Platform.Currency')?.value : null;
+        if (cur) setPlatformCurrency(cur);
+        setError(null);
+      })
       .catch(() => setError('Could not load plans from /api/subscriptions/plans'))
       .finally(() => setLoading(false));
   };
@@ -110,7 +119,7 @@ export default function PlansPage() {
                     {plan.name ?? plan.planName ?? `Plan ${idx + 1}`}
                   </div>
                   <div style={{ fontSize: price === 0 ? 18 : 32, fontWeight: 800, color, letterSpacing: -1, lineHeight: 1 }}>
-                    {price === 0 ? 'Custom' : `K ${price.toLocaleString()}`}
+                    {price === 0 ? 'Custom' : `${platformCurrency} ${price.toLocaleString()}`}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>per month</div>
                 </div>
@@ -153,7 +162,7 @@ export default function PlansPage() {
       >
         <form onSubmit={handleSavePrice} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Monthly Price (ZMW)</label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Monthly Price ({platformCurrency})</label>
             <input
               type="number"
               step="0.01"

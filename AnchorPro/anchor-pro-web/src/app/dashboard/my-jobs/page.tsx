@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Clock, Wrench, CheckCircle2, Play, AlertTriangle, ShieldCheck, XCircle, Package, Search, Camera } from 'lucide-react';
 import { dashboardApi, referenceDataApi, inventoryApi, jobCardsApi, jobTasksApi, uploadApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useDictionary } from '@/lib/DictionaryContext';
 import SlideOver from '@/components/SlideOver';
 
 const statusConfig: Record<number, { label: string; badge: string; color: string; icon: React.ReactNode }> = {
@@ -17,6 +18,7 @@ const statusConfig: Record<number, { label: string; badge: string; color: string
 
 export default function MyJobsPage() {
   const { user } = useAuth();
+  const { formatMoney } = useDictionary();
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -355,7 +357,7 @@ export default function MyJobsPage() {
                         <div style={{ fontSize: 12, fontWeight: 700, color: outOfStock ? 'var(--accent-rose)' : 'var(--accent-emerald)' }}>
                           {outOfStock ? 'Out of stock' : `${item.currentStock ?? item.quantityInStock ?? item.quantityOnHand} in stock`}
                         </div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>K {(item.unitCost ?? item.costPerUnit ?? 0).toLocaleString()}/u</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatMoney(item.unitCost ?? item.costPerUnit ?? 0, 0)}/u</div>
                       </div>
                     </div>
                   </button>
@@ -373,7 +375,7 @@ export default function MyJobsPage() {
             return (
               <div style={{ padding: 14, borderRadius: 8, background: 'var(--accent-blue-dim)', border: '1px solid var(--accent-blue)' }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 10 }}>
-                  {item?.name} — K {((item?.unitCost ?? item?.costPerUnit ?? 0) * partQty).toLocaleString(undefined, { maximumFractionDigits: 2 })} total
+                  {item?.name} — {formatMoney((item?.unitCost ?? item?.costPerUnit ?? 0) * partQty, 2)} total
                 </div>
                 <div className="form-field" style={{ margin: 0 }}>
                   <label className="form-label">Quantity to Request</label>

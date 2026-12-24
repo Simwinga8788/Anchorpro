@@ -16,6 +16,7 @@ export default function PlatformSettingsPage() {
 
   const [settings, setSettings] = useState({
     platformName:          'Anchor Pro',
+    platformCurrency:      'ZMW',
     supportEmail:          '',
     trialDays:             '14',
     maxTenantsPerNode:     '100',
@@ -39,6 +40,7 @@ export default function PlatformSettingsPage() {
 
   const KEY_MAP: Record<string, { key: string; group: string; secret?: boolean }> = {
     platformName:          { key: 'Platform.Name',                   group: 'Platform' },
+    platformCurrency:      { key: 'Platform.Currency',               group: 'Platform' },
     supportEmail:          { key: 'Platform.SupportEmail',           group: 'Platform' },
     trialDays:             { key: 'Platform.TrialDays',              group: 'Platform' },
     maxTenantsPerNode:     { key: 'Platform.MaxTenants',             group: 'Platform' },
@@ -74,6 +76,7 @@ export default function PlatformSettingsPage() {
         });
         setSettings(prev => ({
           platformName:          get('Platform.Name',                 prev.platformName),
+          platformCurrency:      get('Platform.Currency',             prev.platformCurrency),
           supportEmail:          get('Platform.SupportEmail',         prev.supportEmail),
           trialDays:             get('Platform.TrialDays',            prev.trialDays),
           maxTenantsPerNode:     get('Platform.MaxTenants',           prev.maxTenantsPerNode),
@@ -192,6 +195,10 @@ export default function PlatformSettingsPage() {
           <Field label="Platform Name" sub="Displayed on landing screens and platform email headers">
             <input className="form-input" style={{ width: 260 }} value={settings.platformName}
               onChange={e => setSettings(s => ({ ...s, platformName: e.target.value }))} />
+          </Field>
+          <Field label="Platform Billing Currency" sub="3-letter ISO currency code used for SaaS plans and MRR metrics (e.g. ZMW, USD, ZAR)">
+            <input className="form-input" style={{ width: 110, textTransform: 'uppercase' }} maxLength={3} value={settings.platformCurrency}
+              onChange={e => setSettings(s => ({ ...s, platformCurrency: e.target.value.toUpperCase() }))} />
           </Field>
           <Field label="Support Email" sub="Where tenant support requests are directed">
             <input className="form-input" style={{ width: 260 }} type="email" placeholder="support@example.com" value={settings.supportEmail}

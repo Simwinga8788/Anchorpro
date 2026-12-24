@@ -21,7 +21,7 @@ const statusMap: Record<number, { label: string; badge: string }> = {
 
 export default function InvoicesPage() {
   const toast = useToast();
-  const { formatMoney } = useDictionary();
+  const { currency, formatMoney } = useDictionary();
   const [invoices, setInvoices]     = useState<any[]>([]);
   const [snapshot, setSnapshot]     = useState<any>(null);
   const [loading, setLoading]       = useState(true);
@@ -147,15 +147,15 @@ export default function InvoicesPage() {
             <div style={{ padding: 16, background: 'var(--bg-app)', borderRadius: 8, border: '1px solid var(--border-subtle)', marginBottom: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Total Invoice</span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>K {selectedInvoice.total?.toLocaleString()}</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{formatMoney(selectedInvoice.total ?? 0)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Current Balance</span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-rose)' }}>K {selectedInvoice.balance?.toLocaleString()}</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-rose)' }}>{formatMoney(selectedInvoice.balance ?? 0)}</span>
               </div>
             </div>
             <div className="form-field">
-              <label className="form-label">Payment Amount (K)</label>
+              <label className="form-label">Payment Amount ({currency})</label>
               <input className="form-input" required type="number" step="0.01" max={selectedInvoice.balance} value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} />
             </div>
             <div className="form-field">
@@ -211,7 +211,7 @@ export default function InvoicesPage() {
                     {eligibleJobs.map(j => (
                       <option key={j.id} value={j.id}>
                         {j.jobNumber} — {j.equipment?.name || j.description || 'Job'}
-                        {j.invoiceAmount > 0 ? ` · Quoted K ${j.invoiceAmount.toLocaleString()}` : ''}
+                        {j.invoiceAmount > 0 ? ` · Quoted ${formatMoney(j.invoiceAmount, 0)}` : ''}
                       </option>
                     ))}
                   </select>
@@ -232,7 +232,7 @@ export default function InvoicesPage() {
                     <input className="form-input" type="number" min="1" max="100" step="1" value={progressivePct} onChange={e => setProgressivePct(e.target.value)} />
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Or Custom Subtotal (K)</label>
+                    <label className="form-label">Or Custom Subtotal ({currency})</label>
                     <input className="form-input" type="number" min="0" step="0.01" placeholder="Optional override" value={progressiveCustom} onChange={e => setProgressiveCustom(e.target.value)} />
                   </div>
                 </div>
@@ -257,7 +257,7 @@ export default function InvoicesPage() {
               </div>
               <div className="form-row">
                 <div className="form-field">
-                  <label className="form-label">Amount (K)</label>
+                  <label className="form-label">Amount ({currency})</label>
                   <input className="form-input" type="number" step="0.01" required value={adHocForm.amount} onChange={e => setAdHocForm({ ...adHocForm, amount: e.target.value })} />
                 </div>
                 <div className="form-field">
@@ -367,8 +367,8 @@ export default function InvoicesPage() {
                   <td style={{ fontSize: 12, color: isOverdue ? 'var(--accent-rose)' : 'var(--text-secondary)', fontWeight: isOverdue ? 600 : 400 }}>
                     {new Date(inv.dueDate).toLocaleDateString()}
                   </td>
-                  <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>K {(inv.total ?? 0).toLocaleString()}</td>
-                  <td style={{ fontWeight: 600, color: (inv.balance ?? 0) > 0 ? 'var(--accent-amber)' : 'var(--text-secondary)' }}>K {(inv.balance ?? 0).toLocaleString()}</td>
+                  <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{formatMoney(inv.total ?? 0)}</td>
+                  <td style={{ fontWeight: 600, color: (inv.balance ?? 0) > 0 ? 'var(--accent-amber)' : 'var(--text-secondary)' }}>{formatMoney(inv.balance ?? 0)}</td>
                   <td>
                     <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
                     {isOverdue && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Overdue</span>}

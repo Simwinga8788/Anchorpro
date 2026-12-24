@@ -540,7 +540,7 @@ Employee: {{EmployeeName}} (the "Employee")
 The Employer agrees to employ the Employee as a {{JobTitle}}. The Employee will perform duties as assigned by the Employer.
 
 2. COMPENSATION
-The Employee will be paid a monthly salary of ZMW {{Salary}}.
+The Employee will be paid a monthly salary of {{Currency}} {{Salary}}.
 
 3. WORKING HOURS
 Standard working hours are {{WorkingHours}} hours per month.
@@ -661,6 +661,7 @@ function ContractsTab() {
         .replace(/{{Company}}/g, tenant?.name || 'Anchor Pro')
         .replace(/{{EmployeeName}}/g, `${c.user?.firstName ?? ''} ${c.user?.lastName ?? ''}`)
         .replace(/{{JobTitle}}/g, c.jobTitle || '')
+        .replace(/{{Currency}}/g, _hrCurrency)
         .replace(/{{Salary}}/g, c.agreedMonthlySalary?.toLocaleString() ?? '0')
         .replace(/{{WorkingHours}}/g, String(c.standardHoursPerMonth || 160))
         .replace(/{{StartDate}}/g, new Date(c.startDate).toLocaleDateString())
@@ -928,11 +929,11 @@ function ContractsTab() {
                       <input type="date" className="form-input" value={form.endDate || ''} onChange={e => setForm({ ...form, endDate: e.target.value })} />
                     </div>
                     <div className="form-group">
-                      <label className="form-label">Monthly Salary (ZMW)</label>
+                      <label className="form-label">Monthly Salary ({_hrCurrency})</label>
                       <input type="number" step="0.01" className="form-input" value={form.agreedMonthlySalary} onChange={e => setForm({ ...form, agreedMonthlySalary: parseFloat(e.target.value) || 0 })} />
                     </div>
                     <div className="form-group">
-                      <label className="form-label">Hourly Rate (ZMW)</label>
+                      <label className="form-label">Hourly Rate ({_hrCurrency})</label>
                       <input type="number" step="0.01" className="form-input" value={form.hourlyRate} onChange={e => setForm({ ...form, hourlyRate: parseFloat(e.target.value) || 0 })} />
                     </div>
                     <div className="form-group">
@@ -1089,7 +1090,7 @@ function PayrollTab() {
                       <td style={{ fontFamily: 'monospace' }}>{fmt(p.basicSalary)}</td>
                       <td style={{ fontFamily: 'monospace' }}>
                         {p.overtimeHours > 0 ? (
-                          <span title={`${p.overtimeHours}h × ZMW ${p.overtimeRate}`}>{fmt(p.overtimePay)}</span>
+                          <span title={`${p.overtimeHours}h × ${_hrCurrency} ${p.overtimeRate}`}>{fmt(p.overtimePay)}</span>
                         ) : '—'}
                       </td>
                       <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>{fmt(p.grossPay)}</td>

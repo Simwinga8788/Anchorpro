@@ -10,6 +10,7 @@ import {
 import { workshopApi } from '@/lib/api';
 import { parseApiError } from '@/lib/equipmentMeta';
 import { useAuth } from '@/lib/AuthContext';
+import { useDictionary } from '@/lib/DictionaryContext';
 import { useToast } from '@/components/ui/ToastProvider';
 
 export const PRODUCTION_STAGES: Record<number, { label: string; badge: string }> = {
@@ -64,6 +65,7 @@ interface Props {
 
 export default function JobExecutionPanel({ job, technicians, onRefreshJob }: Props) {
   const { hasRole } = useAuth();
+  const { currency, formatMoney } = useDictionary();
   const toast = useToast();
 
   const canPlanOrSupervise = hasRole('Admin', 'Supervisor', 'Planner');
@@ -1112,7 +1114,7 @@ export default function JobExecutionPanel({ job, technicians, onRefreshJob }: Pr
                         </td>
                         <td>{rw.assignedTechnicianName || '—'}</td>
                         <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
-                          {rw.additionalHours}h · K {(rw.additionalCost || 0).toLocaleString()}
+                          {rw.additionalHours}h · {formatMoney(rw.additionalCost || 0, 0)}
                         </td>
                         <td>
                           <span className={`badge ${rw.isResolved ? 'badge-green' : 'badge-rose'}`}>
@@ -1338,7 +1340,7 @@ export default function JobExecutionPanel({ job, technicians, onRefreshJob }: Pr
                   <input type="number" step="0.5" min="0" className="form-input" value={reworkForm.additionalHours} onChange={e => setReworkForm(f => ({ ...f, additionalHours: e.target.value }))} />
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Additional Cost (K)</label>
+                  <label className="form-label">Additional Cost ({currency})</label>
                   <input type="number" step="0.01" min="0" className="form-input" value={reworkForm.additionalCost} onChange={e => setReworkForm(f => ({ ...f, additionalCost: e.target.value }))} />
                 </div>
               </div>

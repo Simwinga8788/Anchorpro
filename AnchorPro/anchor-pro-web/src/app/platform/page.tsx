@@ -6,15 +6,15 @@ import {
   Plus, ArrowRight, CheckCircle, XCircle, AlertTriangle,
   Shield, Activity, Zap
 } from 'lucide-react';
-import { platformApi, subscriptionsApi, auditLogApi } from '@/lib/api';
+import { platformApi, subscriptionsApi, auditLogApi, settingsApi } from '@/lib/api';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
-function fmrr(v: number) {
-  if (!v) return 'K 0';
-  if (v >= 1_000_000) return `K ${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1_000)     return `K ${(v / 1000).toFixed(1)}k`;
-  return `K ${v.toFixed(0)}`;
+function fmrr(v: number, cur = 'ZMW') {
+  if (!v) return `${cur} 0`;
+  if (v >= 1_000_000) return `${cur} ${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000)     return `${cur} ${(v / 1000).toFixed(1)}k`;
+  return `${cur} ${v.toFixed(0)}`;
 }
 
 function timeAgo(ts: string) {
@@ -32,22 +32,26 @@ export default function PlatformDashboard() {
   const [health,    setHealth]    = useState<any>(null);
   const [mrrTrend,  setMrrTrend]  = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [platformCurrency, setPlatformCurrency] = useState('ZMW');
   const [loading,   setLoading]   = useState(true);
   const [offline,   setOffline]   = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [t, h, mrr, audit] = await Promise.all([
+      const [t, h, mrr, audit, globals] = await Promise.all([
         platformApi.getTenants().catch(() => []),
         platformApi.getHealth().catch(() => null),
         subscriptionsApi.getMrrTrend().catch(() => []),
         auditLogApi.getLogs({ pageSize: '10' }).catch(() => null),
+        settingsApi.getGlobal().catch(() => []),
       ]);
       setTenants(Array.isArray(t) ? t : []);
       setHealth(h);
       setMrrTrend(Array.isArray(mrr) ? mrr : []);
       setAuditLogs(audit?.logs ?? []);
+      const cur = Array.isArray(globals) ? globals.find((s: any) => s.key === 'Platform.Currency')?.value : null;
+      if (cur) setPlatformCurrency(cur);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -111,7 +115,7 @@ export default function PlatformDashboard() {
         {([
           {
             label: 'Monthly Revenue',
-            value: loading ? '…' : fmrr(mrrNow),
+            value: loading ? '…' : fmrr(mrrNow, platformCurrency),
             sub:   mrrDelta ? `${Number(mrrDelta) >= 0 ? '+' : ''}${mrrDelta}% vs last month` : 'MRR across active tenants',
             color: '#10b981',
             icon:  TrendingUp,
@@ -173,7 +177,7 @@ export default function PlatformDashboard() {
               return (
                 <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, height: '100%', justifyContent: 'flex-end' }}>
                   <div
-                    title={`${pt.month}: ${fmrr(pt.mrr)}`}
+                    title={`${pt.month}: ${fmrr(pt.mrr, platformCurrency)}`}
                     style={{
                       width: '100%',
                       height: `${pct}%`,
@@ -248,7 +252,7 @@ export default function PlatformDashboard() {
                         {t.users ?? '—'}
                       </td>
                       <td style={{ textAlign: 'right', fontSize: 13, fontWeight: 700, color: '#10b981' }}>
-                        {t.mrr ? fmrr(t.mrr) : '—'}
+                        {t.mrr ? fmrr(t.mrr, platformCurrency) : '—'}
                       </td>
                       <td>
                         <span

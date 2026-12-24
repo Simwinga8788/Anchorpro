@@ -10,7 +10,7 @@ import { useDictionary } from '@/lib/DictionaryContext';
 const BLANK = { name: '', partNumber: '', category: '', location: '', unitCost: 0, quantityOnHand: 0, reorderLevel: 5, unitOfMeasure: 'Unit' };
 
 export default function InventoryPage() {
-  const { formatMoney } = useDictionary();
+  const { currency, formatMoney } = useDictionary();
   const [activeTab, setActiveTab] = useState<'inventory' | 'requests'>('inventory');
   
   // Stock Registry state
@@ -199,7 +199,7 @@ export default function InventoryPage() {
           <input className="form-input" placeholder="Unit, L, Kg" required value={formData.unitOfMeasure} onChange={e => setFormData({ ...formData, unitOfMeasure: e.target.value })} /></div>
       </div>
       <div className="form-row">
-        <div className="form-field"><label className="form-label">Unit Cost (K)</label>
+        <div className="form-field"><label className="form-label">Unit Cost ({currency})</label>
           <input type="number" className="form-input" required value={formData.unitCost} onChange={e => setFormData({ ...formData, unitCost: parseFloat(e.target.value) || 0 })} /></div>
         <div className="form-field"><label className="form-label">Qty on Hand</label>
           <input type="number" className="form-input" required value={formData.quantityOnHand} onChange={e => setFormData({ ...formData, quantityOnHand: parseInt(e.target.value) || 0 })} /></div>

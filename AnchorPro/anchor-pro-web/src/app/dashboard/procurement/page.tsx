@@ -42,7 +42,7 @@ export default function ProcurementPage() {
   
   // User authorization checks
   const roles = user?.roles || [];
-  const { currency } = useDictionary();
+  const { currency, formatMoney } = useDictionary();
   const canApprove = hasPermission('/dashboard/procurement:approve_reject', user?.allowedRoutes || [], user?.isPlatformOwner ?? false);
   const canConvert = roles.some((r: string) => ['Admin', 'Purchasing', 'PlatformOwner'].includes(r));
   const isPowerUser = roles.some((r: string) => ['Admin', 'Finance', 'Supervisor', 'PlatformOwner'].includes(r));
@@ -591,7 +591,7 @@ export default function ProcurementPage() {
             {activeTab === 'requisitions' 
               ? `${requisitions.length} requisitions · ${requisitions.filter(r => r.status === 1).length} pending approval` 
               : activeTab === 'orders'
-              ? `${orders.length} purchase orders · K ${totalSpend.toLocaleString()} committed`
+              ? `${orders.length} purchase orders · ${formatMoney(totalSpend, 0)} committed`
               : `${suppliers.length} active suppliers`}
           </p>
         </div>
@@ -726,7 +726,7 @@ export default function ProcurementPage() {
                             </div>
                           </td>
                           <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            K {pr.totalEstimatedAmount?.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                            {formatMoney(pr.totalEstimatedAmount || 0, 2)}
                           </td>
                           <td style={{ textAlign: 'right' }} onClick={e => e.stopPropagation()}>
                             <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -761,8 +761,8 @@ export default function ProcurementPage() {
                                     <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '1fr 80px 100px 110px', gap: 12, padding: '8px 12px', borderRadius: 6, background: 'var(--bg-elevated)', fontSize: 12 }}>
                                       <span style={{ color: 'var(--text-primary)' }}>{item.description}</span>
                                       <span style={{ color: 'var(--text-muted)', textAlign: 'center' }}>Qty: {item.quantityRequested}</span>
-                                      <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>K {item.estimatedUnitCost?.toLocaleString()}/u</span>
-                                      <span style={{ color: 'var(--text-secondary)', textAlign: 'right', fontWeight: 600 }}>K {(item.estimatedUnitCost * item.quantityRequested)?.toLocaleString()}</span>
+                                      <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>{formatMoney(item.estimatedUnitCost || 0, 0)}/u</span>
+                                      <span style={{ color: 'var(--text-secondary)', textAlign: 'right', fontWeight: 600 }}>{formatMoney((item.estimatedUnitCost || 0) * (item.quantityRequested || 0), 0)}</span>
                                     </div>
                                   ))}
                                 </div>
@@ -826,7 +826,7 @@ export default function ProcurementPage() {
             {[
               { label: 'Pending Processing', value: pendingCount, color: 'var(--accent-amber)', icon: <Zap size={16}/> },
               { label: 'Received',           value: receivedCount, color: 'var(--accent-emerald)', icon: <FileText size={16}/> },
-              { label: 'Total Spend',        value: `K ${totalSpend.toLocaleString()}`, color: 'var(--accent-blue)', icon: <FileText size={16}/> },
+              { label: 'Total Spend',        value: formatMoney(totalSpend, 0), color: 'var(--accent-blue)', icon: <FileText size={16}/> },
             ].map(s => (
               <div key={s.label} className="stat-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -905,7 +905,7 @@ export default function ProcurementPage() {
                             </div>
                           </td>
                           <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            K {order.totalAmount?.toLocaleString() || '0'}
+                            {formatMoney(order.totalAmount || 0, 0)}
                           </td>
                           <td style={{ textAlign: 'right' }} onClick={e => e.stopPropagation()}>
                             <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>

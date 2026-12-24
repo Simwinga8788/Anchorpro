@@ -1321,15 +1321,15 @@ function QuotationsTab() {
                 <div style={{ marginTop: 8, padding: '10px 14px', background: 'var(--bg-primary)', borderRadius: 8, border: '1px solid var(--border-default)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Subtotal</span>
-                    <span style={{ fontWeight: 600 }}>K {(selectedQuote.subtotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ fontWeight: 600 }}>{fmt(selectedQuote.subtotal || 0)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>VAT ({selectedQuote.taxRate}%)</span>
-                    <span style={{ color: 'var(--text-secondary)' }}>K {(selectedQuote.taxAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>VAT ({selectedQuote.taxRate ?? _activeTaxRate}%)</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>{fmt(selectedQuote.taxAmount || 0)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, borderTop: '1px solid var(--border-default)', paddingTop: 8 }}>
                     <span>Total Quote Amount</span>
-                    <span style={{ color: 'var(--accent-indigo)' }}>K {(selectedQuote.total || selectedQuote.totalAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ color: 'var(--accent-indigo)' }}>{fmt(selectedQuote.total || selectedQuote.totalAmount || 0)}</span>
                   </div>
                   {selectedQuote.notes && (
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', paddingTop: 8, fontStyle: 'italic' }}>
@@ -1542,7 +1542,7 @@ function InvoicesTab() {
           </div>
           <div className="form-row">
             <div className="form-field">
-              <label className="form-label">Amount (K)</label>
+              <label className="form-label">Amount ({_activeCurrency})</label>
               <input className="form-input" type="number" step="0.01" required value={adHocForm.amount} onChange={e => setAdHocForm({ ...adHocForm, amount: e.target.value })} />
             </div>
             <div className="form-field">
@@ -1602,23 +1602,23 @@ function InvoicesTab() {
                 <div style={{ marginTop: 8, padding: '10px 14px', background: 'var(--bg-primary)', borderRadius: 8, border: '1px solid var(--border-default)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Subtotal</span>
-                    <span style={{ fontWeight: 600 }}>K {(selectedInvoice.subtotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ fontWeight: 600 }}>{fmt(selectedInvoice.subtotal || 0)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>VAT ({selectedInvoice.taxRate || 16}%)</span>
-                    <span style={{ color: 'var(--text-secondary)' }}>K {(selectedInvoice.taxAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>VAT ({selectedInvoice.taxRate ?? _activeTaxRate}%)</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>{fmt(selectedInvoice.taxAmount || 0)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, borderTop: '1px solid var(--border-default)', paddingTop: 8 }}>
                     <span>Total Amount</span>
-                    <span style={{ color: 'var(--text-primary)' }}>K {(selectedInvoice.total || selectedInvoice.totalAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ color: 'var(--text-primary)' }}>{fmt(selectedInvoice.total || selectedInvoice.totalAmount || 0)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 4 }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Amount Paid</span>
-                    <span style={{ color: 'var(--accent-emerald)', fontWeight: 600 }}>K {(selectedInvoice.amountPaid || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ color: 'var(--accent-emerald)', fontWeight: 600 }}>{fmt(selectedInvoice.amountPaid || 0)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, borderTop: '1px solid var(--border-default)', paddingTop: 8 }}>
                     <span>Balance Due</span>
-                    <span style={{ color: 'var(--accent-rose)' }}>K {(selectedInvoice.balance || (selectedInvoice.total - (selectedInvoice.amountPaid || 0)) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span style={{ color: 'var(--accent-rose)' }}>{fmt(selectedInvoice.balance || (selectedInvoice.total - (selectedInvoice.amountPaid || 0)) || 0)}</span>
                   </div>
                   {selectedInvoice.notes && (
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', paddingTop: 8, fontStyle: 'italic' }}>

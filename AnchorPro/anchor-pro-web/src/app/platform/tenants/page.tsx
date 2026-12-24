@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Plus, Search, Building2, Users, DollarSign, X, Loader2, RefreshCw, AlertTriangle, LogIn } from 'lucide-react';
-import { platformApi } from '@/lib/api';
+import { platformApi, settingsApi } from '@/lib/api';
 
 interface NewTenantForm {
   companyName: string; industry: string; adminEmail: string;
@@ -19,6 +19,7 @@ const INDUSTRIES = [
 
 export default function TenantsPage() {
   const [tenants, setTenants]     = useState<any[]>([]);
+  const [platformCurrency, setPlatformCurrency] = useState('ZMW');
   const [loading, setLoading]     = useState(true);
   const [offline, setOffline]     = useState(false);
   const [search,  setSearch]      = useState('');
@@ -32,8 +33,13 @@ export default function TenantsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await platformApi.getTenants();
+      const [data, globals] = await Promise.all([
+        platformApi.getTenants(),
+        settingsApi.getGlobal().catch(() => []),
+      ]);
       setTenants(Array.isArray(data) ? data : []);
+      const cur = Array.isArray(globals) ? globals.find((s: any) => s.key === 'Platform.Currency')?.value : null;
+      if (cur) setPlatformCurrency(cur);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -136,7 +142,7 @@ export default function TenantsPage() {
         {[
           { label: 'Total Tenants',      value: loading ? '…' : tenants.length,                                                  color: 'var(--accent-blue)',    icon: <Building2 size={16}/> },
           { label: 'Total Platform Users', value: loading ? '…' : totalUsers || '—',                                              color: 'var(--accent-emerald)', icon: <Users size={16}/> },
-          { label: 'Combined MRR',       value: loading ? '…' : totalMrr ? `K ${totalMrr.toLocaleString()}` : '—',               color: 'var(--accent-violet)',  icon: <DollarSign size={16}/> },
+          { label: 'Combined MRR',       value: loading ? '…' : totalMrr ? `${platformCurrency} ${totalMrr.toLocaleString()}` : '—', color: 'var(--accent-violet)',  icon: <DollarSign size={16}/> },
         ].map(s => (
           <div key={s.label} className="stat-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -192,7 +198,7 @@ export default function TenantsPage() {
                   </td>
                   <td><span className="badge badge-blue">{t.plan ?? t.planName ?? 'N/A'}</span></td>
                   <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{t.userCount ?? t.users ?? '—'}</td>
-                  <td style={{ fontWeight: 700, color: 'var(--accent-emerald)' }}>{t.mrr ? `K ${t.mrr.toLocaleString()}` : '—'}</td>
+                  <td style={{ fontWeight: 700, color: 'var(--accent-emerald)' }}>{t.mrr ? `${platformCurrency} ${t.mrr.toLocaleString()}` : '—'}</td>
                   <td style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{t.createdAt ? new Date(t.createdAt).toLocaleDateString() : t.joined ?? '—'}</td>
                   <td>
                     <span className={`badge ${(t.status ?? '').toLowerCase() === 'active' ? 'badge-green' : 'badge-amber'}`}>

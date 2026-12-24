@@ -119,7 +119,7 @@ namespace AnchorPro.Controllers
                     var defaultRoutes = role switch
                     {
                         "Admin" => new List<string> {
-                            "/dashboard", "/dashboard/intelligence", "/dashboard/finance", "/dashboard/jobs",
+                            "/dashboard", "/dashboard/performance", "/dashboard/intelligence", "/dashboard/finance", "/dashboard/jobs",
                             "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory",
                             "/dashboard/procurement", "/dashboard/team", "/dashboard/hr", "/dashboard/reports",
                             "/dashboard/safety", "/dashboard/contracts", "/dashboard/roles", "/dashboard/settings",
@@ -134,9 +134,9 @@ namespace AnchorPro.Controllers
                             "/dashboard/procurement:create_orders", "/dashboard/procurement:receive_goods",
                             "/dashboard/finance:record_expense", "/dashboard/finance:record_payment"
                         },
-                        "HR" => new List<string> { "/dashboard", "/dashboard/intelligence", "/dashboard/finance", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/team", "/dashboard/hr", "/dashboard/reports", "/dashboard/safety", "/dashboard/contracts", "/dashboard/customers", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/invoices", "/dashboard/my-jobs" },
-                        "Planner" => new List<string> { "/dashboard", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/reports", "/dashboard/safety", "/dashboard/roles", "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/my-jobs" },
-                        "Supervisor" => new List<string> { "/dashboard", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/reports", "/dashboard/safety", "/dashboard/roles", "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/my-jobs" },
+                        "HR" => new List<string> { "/dashboard", "/dashboard/performance", "/dashboard/intelligence", "/dashboard/finance", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/team", "/dashboard/hr", "/dashboard/reports", "/dashboard/safety", "/dashboard/contracts", "/dashboard/customers", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/invoices", "/dashboard/my-jobs" },
+                        "Planner" => new List<string> { "/dashboard", "/dashboard/performance", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/reports", "/dashboard/safety", "/dashboard/roles", "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/my-jobs" },
+                        "Supervisor" => new List<string> { "/dashboard", "/dashboard/performance", "/dashboard/jobs", "/dashboard/planning", "/dashboard/time-tracking", "/dashboard/assets", "/dashboard/inventory", "/dashboard/procurement", "/dashboard/reports", "/dashboard/safety", "/dashboard/roles", "/dashboard/customers", "/dashboard/tools", "/dashboard/my-tools", "/dashboard/downtime", "/dashboard/my-jobs" },
                         "Technician" => new List<string> { "/dashboard/jobs", "/dashboard/procurement", "/dashboard/safety", "/dashboard/my-tools", "/dashboard/my-jobs" },
                         "Purchasing" => new List<string> { "/dashboard/procurement" },
                         "Storeman" => new List<string> { "/dashboard/inventory", "/dashboard/procurement", "/dashboard/my-tools" },
