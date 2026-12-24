@@ -872,4 +872,39 @@ export const workshopApi = {
   releaseEquipment:     (jobCardId: number, data: any)              => apiPost<any>(`/api/workshop/jobs/${jobCardId}/release`, data),
 };
 
+// ─── Commercial & Financial Maturity API (Phase 3) ── /api/commercial ──────────
+export const commercialApi = {
+  // Quotation Lifecycle, Versioning & Approval
+  getQuotationDetail:       (id: number)                     => apiFetch<any>(`/api/commercial/quotations/${id}/detail`),
+  updateQuotationCommercial:(id: number, data: any)          => apiPut<any>(`/api/commercial/quotations/${id}/commercial-details`, data),
+  submitQuotationApproval:  (id: number)                     => apiPost<any>(`/api/commercial/quotations/${id}/submit-approval`, {}),
+  approveQuotationInternal: (id: number, data: any)          => apiPost<any>(`/api/commercial/quotations/${id}/approve-internal`, data),
+  reviseQuotation:          (id: number, data: any)          => apiPost<any>(`/api/commercial/quotations/${id}/revise`, data),
+
+  // Progressive Billing (Deposit / Progress / Final)
+  getJobBilling:            (jobCardId: number)              => apiFetch<any>(`/api/commercial/jobs/${jobCardId}/invoices`),
+  createJobInvoice:         (jobCardId: number, data: any)   => apiPost<any>(`/api/commercial/jobs/${jobCardId}/invoices`, data),
+
+  // Credit Notes
+  getCreditNotes:           ()                               => apiFetch<any[]>('/api/commercial/credit-notes'),
+  issueCreditNote:          (data: any)                      => apiPost<any>('/api/commercial/credit-notes', data),
+
+  // Customer Account Statements & Financial Reconciliation
+  getCustomerStatement:     (customerId: number, from?: string, to?: string) => {
+    const p = new URLSearchParams();
+    if (from) p.append('from', from);
+    if (to) p.append('to', to);
+    const qs = p.toString();
+    return apiFetch<any>(`/api/commercial/customers/${customerId}/statement${qs ? `?${qs}` : ''}`);
+  },
+  getFinancialReconciliation: (from?: string, to?: string) => {
+    const p = new URLSearchParams();
+    if (from) p.append('from', from);
+    if (to) p.append('to', to);
+    const qs = p.toString();
+    return apiFetch<any>(`/api/commercial/financial-reconciliation${qs ? `?${qs}` : ''}`);
+  },
+};
+
+
 

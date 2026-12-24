@@ -5,9 +5,12 @@ import {
   DollarSign, FileText, CheckCircle2, AlertTriangle,
   Search, Filter, Plus, CreditCard, ExternalLink, Zap
 } from 'lucide-react';
-import { financialApi, dashboardApi } from '@/lib/api';
+import { financialApi, dashboardApi, commercialApi } from '@/lib/api';
 import SlideOver from '@/components/SlideOver';
 import ResponsiveTable from '@/components/ResponsiveTable';
+import { INVOICE_TYPE_MAP } from '@/components/CommercialFinanceWidgets';
+import { useToast } from '@/components/ui/ToastProvider';
+import { parseApiError } from '@/lib/equipmentMeta';
 
 const statusMap: Record<number, { label: string; badge: string }> = {
   0: { label: 'Unpaid',  badge: 'badge-rose' },
@@ -16,6 +19,7 @@ const statusMap: Record<number, { label: string; badge: string }> = {
 };
 
 export default function InvoicesPage() {
+  const toast = useToast();
   const [invoices, setInvoices]     = useState<any[]>([]);
   const [snapshot, setSnapshot]     = useState<any>(null);
   const [loading, setLoading]       = useState(true);
@@ -30,11 +34,15 @@ export default function InvoicesPage() {
 
   // Create invoice
   const [showCreate, setShowCreate]             = useState(false);
-  const [createMode, setCreateMode]             = useState<'from-job' | 'adhoc'>('from-job');
-  const [completedJobs, setCompletedJobs]       = useState<any[]>([]);
+  const [createMode, setCreateMode]             = useState<'progressive' | 'adhoc'>('progressive');
+  const [eligibleJobs, setEligibleJobs]         = useState<any[]>([]);
   const [jobsLoading, setJobsLoading]           = useState(false);
   const [savingInvoice, setSavingInvoice]       = useState(false);
   const [fromJobId, setFromJobId]               = useState('');
+  const [progressiveType, setProgressiveType]   = useState<number>(1); // 1=Deposit, 2=Progress, 3=Final
+  const [progressivePct, setProgressivePct]     = useState('30');
+  const [progressiveCustom, setProgressiveCustom] = useState('');
+  const [progressiveNotes, setProgressiveNotes] = useState('');
   const [adHocForm, setAdHocForm]               = useState({
     customerId: '', description: '', amount: '', dueDate: '',
   });
@@ -56,11 +64,7 @@ export default function InvoicesPage() {
     setJobsLoading(true);
     Promise.all([dashboardApi.getJobCards(), dashboardApi.getCustomers()])
       .then(([jobs, custs]) => {
-        // Show only completed (status 3) jobs that don't already have invoices
-        const invoicedJobIds = new Set(invoices.map((i: any) => i.jobCardId).filter(Boolean));
-        setCompletedJobs(
-          (jobs || []).filter((j: any) => j.status === 3 && !invoicedJobIds.has(j.id))
-        );
+        setEligibleJobs((jobs || []).filter((j: any) => j.status !== 4));
         setCustomers(custs || []);
       })
       .catch(console.error)
@@ -72,11 +76,13 @@ export default function InvoicesPage() {
     if (!selectedInvoice) return;
     setSavingPayment(true);
     try {
-      await financialApi.recordPayment({invoiceId: selectedInvoice.id,
+      const methodMap: Record<string, number> = { 'Bank Transfer': 0, 'Cash': 1, 'Cheque': 2, 'Mobile Money': 3, 'Credit Card': 4 };
+      await financialApi.recordPayment({
+        invoiceId: selectedInvoice.id,
         amount: parseFloat(paymentAmount),
-        paymentMethod,
+        method: methodMap[paymentMethod] ?? 0,
         paymentDate: new Date().toISOString(),
-        referenceId: `REF-${Math.floor(Math.random() * 10000)}`,
+        referenceNumber: `REF-${Math.floor(Math.random() * 10000)}`,
       });
       setShowPayment(false);
       setSelectedInvoice(null);
@@ -93,24 +99,33 @@ export default function InvoicesPage() {
     e.preventDefault();
     setSavingInvoice(true);
     try {
-      if (createMode === 'from-job') {
-        if (!fromJobId) { alert('Select a job'); setSavingInvoice(false); return; }
-        await financialApi.createFromJob(parseInt(fromJobId));
+      if (createMode === 'progressive') {
+        if (!fromJobId) { toast.error('Select a job card'); setSavingInvoice(false); return; }
+        await commercialApi.createJobInvoice(parseInt(fromJobId), {
+          invoiceType: progressiveType,
+          percentageOfQuote: progressiveType !== 3 && !progressiveCustom ? (parseFloat(progressivePct) || undefined) : undefined,
+          customSubtotal: progressiveCustom ? parseFloat(progressiveCustom) : undefined,
+          notes: progressiveNotes || undefined,
+        });
+        toast.success('Progressive invoice generated successfully.');
       } else {
-        if (!adHocForm.customerId || !adHocForm.amount) { alert('Customer and amount required'); setSavingInvoice(false); return; }
+        if (!adHocForm.customerId || !adHocForm.amount) { toast.error('Customer and amount required'); setSavingInvoice(false); return; }
         await financialApi.createAdHoc({
           customerId: parseInt(adHocForm.customerId),
-          description: adHocForm.description,
-          total: parseFloat(adHocForm.amount),
+          notes: adHocForm.description,
+          subtotal: parseFloat(adHocForm.amount),
           dueDate: adHocForm.dueDate || null,
         });
+        toast.success('Ad-hoc invoice created successfully.');
       }
       setShowCreate(false);
       setFromJobId('');
+      setProgressiveCustom('');
+      setProgressiveNotes('');
       setAdHocForm({ customerId: '', description: '', amount: '', dueDate: '' });
       loadData();
     } catch (err: any) {
-      alert('Error creating invoice: ' + err.message);
+      toast.error(parseApiError(err).message);
     } finally {
       setSavingInvoice(false);
     }
@@ -159,11 +174,11 @@ export default function InvoicesPage() {
       </SlideOver>
 
       {/* ── Create Invoice SlideOver ── */}
-      <SlideOver open={showCreate} onClose={() => setShowCreate(false)} title="Create Invoice" subtitle="Generate from a completed job or create manually">
-        <form onSubmit={handleCreateInvoice} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <SlideOver open={showCreate} onClose={() => setShowCreate(false)} title="Create Invoice" subtitle="Issue a Deposit, Progress, Final, or Ad-hoc invoice">
+        <form onSubmit={handleCreateInvoice} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Mode toggle */}
           <div style={{ display: 'flex', gap: 2, background: 'var(--bg-app)', borderRadius: 8, padding: 4 }}>
-            {([['from-job', 'From Completed Job'], ['adhoc', 'Ad-hoc Invoice']] as const).map(([mode, label]) => (
+            {([['progressive', 'Job Billing (Deposit / Final)'], ['adhoc', 'Ad-hoc Invoice']] as const).map(([mode, label]) => (
               <button
                 key={mode}
                 type="button"
@@ -180,28 +195,49 @@ export default function InvoicesPage() {
             ))}
           </div>
 
-          {createMode === 'from-job' ? (
+          {createMode === 'progressive' ? (
             <>
-              <div style={{ padding: 12, background: 'var(--bg-app)', borderRadius: 8, border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-tertiary)' }}>
-                The backend will automatically pull all cost data (labour, parts, direct purchases) from the job card and generate a complete invoice.
-              </div>
               <div className="form-field">
-                <label className="form-label">Completed Job</label>
+                <label className="form-label">Job Card *</label>
                 {jobsLoading ? (
                   <div style={{ color: 'var(--text-muted)', fontSize: 12, padding: '10px 0' }}>Loading jobs...</div>
-                ) : completedJobs.length === 0 ? (
-                  <div style={{ color: 'var(--text-muted)', fontSize: 12, padding: '10px 0' }}>No completed jobs without invoices.</div>
+                ) : eligibleJobs.length === 0 ? (
+                  <div style={{ color: 'var(--text-muted)', fontSize: 12, padding: '10px 0' }}>No active or completed jobs found.</div>
                 ) : (
                   <select className="form-select" value={fromJobId} onChange={e => setFromJobId(e.target.value)} required>
-                    <option value="">Select a completed job...</option>
-                    {completedJobs.map(j => (
+                    <option value="">Select a job card...</option>
+                    {eligibleJobs.map(j => (
                       <option key={j.id} value={j.id}>
-                        {j.jobNumber} — {j.equipment?.name || j.description || 'Job'}{j.customer ? ` (${j.customer.name})` : ''}
-                        {j.totalCost > 0 ? ` · K ${j.totalCost.toLocaleString()}` : ''}
+                        {j.jobNumber} — {j.equipment?.name || j.description || 'Job'}
+                        {j.invoiceAmount > 0 ? ` · Quoted K ${j.invoiceAmount.toLocaleString()}` : ''}
                       </option>
                     ))}
                   </select>
                 )}
+              </div>
+              <div className="form-field">
+                <label className="form-label">Invoice Type *</label>
+                <select className="form-select" value={progressiveType} onChange={e => setProgressiveType(parseInt(e.target.value))}>
+                  <option value={1}>Deposit Invoice (% of Approved Quote)</option>
+                  <option value={2}>Progress / Milestone Invoice</option>
+                  <option value={3}>Final Balance Invoice (Auto-deducts prior deposits)</option>
+                </select>
+              </div>
+              {progressiveType !== 3 && (
+                <div className="form-row">
+                  <div className="form-field">
+                    <label className="form-label">% of Quote</label>
+                    <input className="form-input" type="number" min="1" max="100" step="1" value={progressivePct} onChange={e => setProgressivePct(e.target.value)} />
+                  </div>
+                  <div className="form-field">
+                    <label className="form-label">Or Custom Subtotal (K)</label>
+                    <input className="form-input" type="number" min="0" step="0.01" placeholder="Optional override" value={progressiveCustom} onChange={e => setProgressiveCustom(e.target.value)} />
+                  </div>
+                </div>
+              )}
+              <div className="form-field">
+                <label className="form-label">Billing Notes (optional)</label>
+                <input className="form-input" placeholder="e.g. 30% mobilization deposit for engine overhaul" value={progressiveNotes} onChange={e => setProgressiveNotes(e.target.value)} />
               </div>
             </>
           ) : (
@@ -232,7 +268,7 @@ export default function InvoicesPage() {
 
           <div style={{ marginTop: 10, display: 'flex', gap: 10 }}>
             <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setShowCreate(false)}>Cancel</button>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={savingInvoice || (createMode === 'from-job' && jobsLoading)}>
+            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={savingInvoice || (createMode === 'progressive' && jobsLoading)}>
               {savingInvoice ? 'Generating...' : 'Create Invoice'}
             </button>
           </div>
@@ -317,7 +353,12 @@ export default function InvoicesPage() {
               const isOverdue = new Date(inv.dueDate) < new Date() && (inv.balance ?? 0) > 0;
               return (
                 <tr key={inv.id}>
-                  <td style={{ fontWeight: 600, color: 'var(--accent-blue)', fontSize: 13 }}>{inv.invoiceNumber}</td>
+                  <td style={{ fontWeight: 600, color: 'var(--accent-blue)', fontSize: 13 }}>
+                    <div>{inv.invoiceNumber}</div>
+                    <span className={`badge ${(INVOICE_TYPE_MAP[inv.invoiceType ?? 0] ?? INVOICE_TYPE_MAP[0]).badge}`} style={{ fontSize: 10, marginTop: 2 }}>
+                      {(INVOICE_TYPE_MAP[inv.invoiceType ?? 0] ?? INVOICE_TYPE_MAP[0]).label}
+                    </span>
+                  </td>
                   <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{inv.customer?.name || '—'}</td>
                   <td style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{inv.jobCardId ? `JOB-${inv.jobCardId}` : '—'}</td>
                   <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{new Date(inv.invoiceDate).toLocaleDateString()}</td>

@@ -77,6 +77,12 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Entities.ReportDefinition> ReportDefinitions { get; set; }
     public DbSet<Entities.TenantRolePermission> TenantRolePermissions { get; set; }
 
+    // Phase 3: Commercial & Financial Maturity
+    public DbSet<Entities.QuotationLineItem> QuotationLineItems { get; set; }
+    public DbSet<Entities.QuotationRevision> QuotationRevisions { get; set; }
+    public DbSet<Entities.InvoiceLineItem> InvoiceLineItems { get; set; }
+    public DbSet<Entities.CreditNote> CreditNotes { get; set; }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder); // Must call base for Identity
@@ -437,6 +443,85 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 .WithMany()
                 .HasForeignKey(d => d.EquipmentId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // PHASE 3: QUOTATION LIFECYCLE, PROGRESSIVE BILLING & CREDIT NOTES
+        // ═══════════════════════════════════════════════════════════════════════
+
+        builder.Entity<QuotationLineItem>(entity =>
+        {
+            entity.Property(l => l.Quantity).HasPrecision(12, 2);
+            entity.Property(l => l.UnitPrice).HasPrecision(18, 2);
+            entity.Property(l => l.LineTotal).HasPrecision(18, 2);
+
+            entity.HasOne(l => l.Quotation)
+                .WithMany(q => q.LineItems)
+                .HasForeignKey(l => l.QuotationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<QuotationRevision>(entity =>
+        {
+            entity.Property(r => r.Subtotal).HasPrecision(18, 2);
+            entity.Property(r => r.DiscountAmount).HasPrecision(18, 2);
+            entity.Property(r => r.TaxRate).HasPrecision(5, 2);
+            entity.Property(r => r.TaxAmount).HasPrecision(18, 2);
+            entity.Property(r => r.Total).HasPrecision(18, 2);
+
+            entity.HasOne(r => r.Quotation)
+                .WithMany(q => q.Revisions)
+                .HasForeignKey(r => r.QuotationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(r => new { r.QuotationId, r.VersionNumber })
+                .IsUnique()
+                .HasDatabaseName("UX_QuotationRevisions_Quote_Version");
+        });
+
+        builder.Entity<Invoice>(entity =>
+        {
+            entity.Property(i => i.DiscountAmount).HasPrecision(18, 2);
+            entity.Property(i => i.CreditAppliedAmount).HasPrecision(18, 2);
+
+            entity.HasOne(i => i.Quotation)
+                .WithMany()
+                .HasForeignKey(i => i.QuotationId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<InvoiceLineItem>(entity =>
+        {
+            entity.Property(l => l.Quantity).HasPrecision(12, 2);
+            entity.Property(l => l.UnitPrice).HasPrecision(18, 2);
+            entity.Property(l => l.LineTotal).HasPrecision(18, 2);
+
+            entity.HasOne(l => l.Invoice)
+                .WithMany(i => i.LineItems)
+                .HasForeignKey(l => l.InvoiceId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<CreditNote>(entity =>
+        {
+            entity.Property(c => c.Subtotal).HasPrecision(18, 2);
+            entity.Property(c => c.TaxRate).HasPrecision(5, 2);
+            entity.Property(c => c.TaxAmount).HasPrecision(18, 2);
+            entity.Property(c => c.Total).HasPrecision(18, 2);
+
+            entity.HasOne(c => c.Invoice)
+                .WithMany(i => i.CreditNotes)
+                .HasForeignKey(c => c.InvoiceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(c => c.Customer)
+                .WithMany()
+                .HasForeignKey(c => c.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(c => new { c.TenantId, c.CreditNoteNumber })
+                .IsUnique()
+                .HasDatabaseName("UX_CreditNotes_Tenant_Number");
         });
     }
 

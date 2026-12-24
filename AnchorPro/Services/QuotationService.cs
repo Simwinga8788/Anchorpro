@@ -125,6 +125,8 @@ namespace AnchorPro.Services
                 Subtotal = subtotal,
                 TaxRate = taxRate,
                 Status = QuotationStatus.Draft,
+                VersionNumber = 1,
+                PreparedById = userId,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = userId,
                 TenantId = job.TenantId
@@ -207,6 +209,8 @@ namespace AnchorPro.Services
             if (quote != null)
             {
                 quote.Status = QuotationStatus.Accepted;
+                quote.AcceptedAt = DateTime.UtcNow;
+                if (quote.VersionNumber < 1) quote.VersionNumber = 1;
                 quote.UpdatedAt = DateTime.UtcNow;
                 quote.UpdatedBy = userId;
                 await context.SaveChangesAsync();

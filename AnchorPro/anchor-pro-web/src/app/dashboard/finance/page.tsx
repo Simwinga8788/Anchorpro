@@ -12,6 +12,13 @@ import {
 import ResponsiveTable from '@/components/ResponsiveTable';
 import SlideOver from '@/components/SlideOver';
 import { hasPermission } from '@/lib/rbac';
+import {
+  JobCostingReconciliationTab,
+  CreditNotesAndStatementsTab,
+  QuotationLifecycleModal,
+  EXTENDED_QUOTE_STATUS,
+  INVOICE_TYPE_MAP,
+} from '@/components/CommercialFinanceWidgets';
 
 // ─── Status Maps ───────────────────────────────────────────────────────────────
 const vendorBillStatusMap: Record<number, { label: string; badge: string }> = {
@@ -26,12 +33,7 @@ const ledgerTypeMap: Record<number, { label: string; color: string }> = {
   1: { label: 'Money Out', color: 'var(--accent-rose)'    },
 };
 
-const quotationStatusMap: Record<number, { label: string; badge: string }> = {
-  0: { label: 'Draft',    badge: 'badge-muted'  },
-  1: { label: 'Sent',     badge: 'badge-blue'   },
-  2: { label: 'Accepted', badge: 'badge-green'  },
-  3: { label: 'Rejected', badge: 'badge-rose'   },
-};
+const quotationStatusMap: Record<number, { label: string; badge: string }> = EXTENDED_QUOTE_STATUS;
 
 const invoiceStatusMap: Record<number, { label: string; badge: string }> = {
   0: { label: 'Unpaid',    badge: 'badge-rose'   },
@@ -54,7 +56,7 @@ function isOverdue(dueDateStr: string | null | undefined) {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-type Tab = 'overview' | 'vendor-bills' | 'expenses' | 'ledger' | 'quotations' | 'invoices' | 'po-approvals';
+type Tab = 'overview' | 'job-costing' | 'vendor-bills' | 'expenses' | 'ledger' | 'quotations' | 'invoices' | 'statements' | 'po-approvals';
 
 export default function FinancePage() {
   const { currency } = useDictionary();
@@ -87,13 +89,15 @@ export default function FinancePage() {
   }, []);
 
   const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
-    { key: 'overview',     label: 'Overview & P&L', icon: <Activity size={13} />    },
-    { key: 'vendor-bills', label: 'Vendor Bills',   icon: <FileText size={13} />    },
-    { key: 'expenses',     label: 'Expenses',       icon: <CreditCard size={13} />  },
-    { key: 'ledger',       label: 'Ledger Log',     icon: <DollarSign size={13} />  },
-    { key: 'quotations',   label: 'Quotations',     icon: <FileText size={13} />    },
-    { key: 'invoices',     label: 'Receivables',    icon: <DollarSign size={13} />  },
-    { key: 'po-approvals', label: 'Approvals',      icon: <ShieldCheck size={13} /> },
+    { key: 'overview',     label: 'Overview & P&L',         icon: <Activity size={13} />    },
+    { key: 'job-costing',  label: 'Job Costing & Margin',   icon: <DollarSign size={13} />  },
+    { key: 'quotations',   label: 'Quotations',             icon: <FileText size={13} />    },
+    { key: 'invoices',     label: 'Receivables',            icon: <DollarSign size={13} />  },
+    { key: 'statements',   label: 'Statements & Credits',   icon: <CreditCard size={13} />  },
+    { key: 'vendor-bills', label: 'Vendor Bills',           icon: <FileText size={13} />    },
+    { key: 'expenses',     label: 'Expenses',               icon: <CreditCard size={13} />  },
+    { key: 'ledger',       label: 'Ledger Log',             icon: <DollarSign size={13} />  },
+    { key: 'po-approvals', label: 'Approvals',              icon: <ShieldCheck size={13} /> },
   ];
 
   return (
@@ -139,11 +143,13 @@ export default function FinancePage() {
       </div>
 
       {activeTab === 'overview'     && <ProfitAndLossTab />}
+      {activeTab === 'job-costing'  && <JobCostingReconciliationTab />}
       {activeTab === 'vendor-bills' && <VendorBillsTab />}
       {activeTab === 'expenses'     && <ExpensesTab usersMap={usersMap} />}
       {activeTab === 'ledger'       && <LedgerTab usersMap={usersMap} />}
       {activeTab === 'quotations'   && <QuotationsTab />}
       {activeTab === 'invoices'     && <InvoicesTab />}
+      {activeTab === 'statements'   && <CreditNotesAndStatementsTab />}
       {activeTab === 'po-approvals' && <ApprovalsHubTab onCountChange={setPendingApprovalCount} usersMap={usersMap} />}
     </div>
   );
@@ -998,6 +1004,7 @@ function QuotationsTab() {
   const [jobCards, setJobCards] = useState<any[]>([]);
   const [selectedQuote, setSelectedQuote] = useState<any>(null);
   const [showQuoteModal, setShowQuoteModal] = useState(false);
+  const [lifecycleQuoteId, setLifecycleQuoteId] = useState<number | null>(null);
 
   const fetchQuotes = async () => {
     setLoading(true);
@@ -1127,10 +1134,13 @@ function QuotationsTab() {
               ) : (
                 quotes.map(q => {
                   const st = quotationStatusMap[q.status] || { label: 'Unknown', badge: 'badge-muted' };
-                  const canAct = q.status === 1 || q.status === 0; // Sent or Draft quotes can be approved/rejected
+                  const canAct = q.status === 1 || q.status === 0 || q.status === 4 || q.status === 6;
                   return (
                     <tr key={q.id}>
-                      <td style={{ color: 'var(--accent-blue)', fontWeight: 600 }}>{q.quotationNumber || q.quoteNumber || `Q-${q.id}`}</td>
+                      <td style={{ color: 'var(--accent-blue)', fontWeight: 600 }}>
+                        {q.quotationNumber || q.quoteNumber || `Q-${q.id}`}
+                        <span className="badge badge-muted mono" style={{ marginLeft: 6, fontSize: 10 }}>v{Math.max(1, q.versionNumber || 1)}</span>
+                      </td>
                       <td>{q.jobCard?.jobNumber ? `#${q.jobCard.jobNumber}` : (q.jobCardId ? `#${q.jobCardId}` : '—')}</td>
                       <td>{q.customer?.name || q.jobCard?.customer?.name || q.customerName || '—'}</td>
                       <td style={{ fontWeight: 600 }}>{fmt(q.total ?? q.totalAmount ?? q.subtotal)}</td>
@@ -1139,41 +1149,42 @@ function QuotationsTab() {
                         {q.createdAt ? new Date(q.createdAt).toLocaleDateString() : '—'}
                       </td>
                       <td>
-                        {canAct ? (
-                          <div style={{ display: 'flex', gap: 8 }}>
-                            <button
-                              className="btn btn-ghost"
-                              style={{ fontSize: 12, padding: '5px 12px', color: 'var(--accent-blue)' }}
-                              onClick={() => { setSelectedQuote(q); setShowQuoteModal(true); }}
-                            >
-                              View
-                            </button>
-                            <button
-                              className="btn btn-primary"
-                              style={{ fontSize: 12, padding: '5px 12px' }}
-                              disabled={actionLoading}
-                              onClick={() => handleApprove(q.id)}
-                            >
-                              <CheckCircle size={13} /> Approve
-                            </button>
-                            <button
-                              className="btn btn-danger"
-                              style={{ fontSize: 12, padding: '5px 12px' }}
-                              disabled={actionLoading}
-                              onClick={() => { setRejectTarget(q); setRejectReason(''); }}
-                            >
-                              <XCircle size={13} /> Reject
-                            </button>
-                          </div>
-                        ) : (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ fontSize: 11.5, padding: '4px 10px' }}
+                            onClick={() => setLifecycleQuoteId(q.id)}
+                          >
+                            Lifecycle
+                          </button>
                           <button
                             className="btn btn-ghost"
-                            style={{ fontSize: 12, padding: '5px 12px', color: 'var(--accent-blue)' }}
+                            style={{ fontSize: 11.5, padding: '4px 10px', color: 'var(--accent-blue)' }}
                             onClick={() => { setSelectedQuote(q); setShowQuoteModal(true); }}
                           >
                             View
                           </button>
-                        )}
+                          {canAct && (
+                            <>
+                              <button
+                                className="btn btn-primary"
+                                style={{ fontSize: 11.5, padding: '4px 10px' }}
+                                disabled={actionLoading}
+                                onClick={() => handleApprove(q.id)}
+                              >
+                                <CheckCircle size={12} /> Accept
+                              </button>
+                              <button
+                                className="btn btn-danger"
+                                style={{ fontSize: 11.5, padding: '4px 10px' }}
+                                disabled={actionLoading}
+                                onClick={() => { setRejectTarget(q); setRejectReason(''); }}
+                              >
+                                <XCircle size={12} /> Reject
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1355,6 +1366,13 @@ function QuotationsTab() {
             </div>
           </div>
         </div>
+      )}
+      {lifecycleQuoteId !== null && (
+        <QuotationLifecycleModal
+          quotationId={lifecycleQuoteId}
+          onClose={() => setLifecycleQuoteId(null)}
+          onChanged={fetchQuotes}
+        />
       )}
     </>
   );

@@ -16,6 +16,7 @@ import { useDictionary } from '@/lib/DictionaryContext';
 import { hasPermission } from '@/lib/rbac';
 import ResponsiveTable from '@/components/ResponsiveTable';
 import JobExecutionPanel from '@/components/JobExecutionPanel';
+import { QuotationLifecycleModal } from '@/components/CommercialFinanceWidgets';
 
 const statusConfig: Record<number, { label: string; badge: string; dot: string; icon: React.ReactNode; value: number }> = {
   0: { label: 'Unscheduled', badge: 'badge-muted',   dot: 'muted',   icon: <Clock size={12} />,         value: 0 },
@@ -67,6 +68,7 @@ export default function JobDetailPage() {
   const [quotation, setQuotation] = useState<any>(null);
   const [invoice, setInvoice] = useState<any>(null);
   const [showQuoteModal, setShowQuoteModal] = useState(false);
+  const [showQuoteLifecycle, setShowQuoteLifecycle] = useState(false);
   const [showRejectReasonModal, setShowRejectReasonModal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [actioningQuote, setActioningQuote] = useState(false);
@@ -1705,7 +1707,14 @@ export default function JobDetailPage() {
 
               {/* Action Buttons */}
 
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
+                <button
+                  type="button"
+                  onClick={() => { setShowQuoteModal(false); setShowQuoteLifecycle(true); }}
+                  className="btn btn-secondary btn-sm"
+                >
+                  Lifecycle &amp; Revisions (v{Math.max(1, quotation.versionNumber || 1)})
+                </button>
                 <a 
                   href={`/dashboard/jobs/${id}/print-quotation`} 
                   target="_blank" 
@@ -1785,6 +1794,14 @@ export default function JobDetailPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {showQuoteLifecycle && quotation && (
+        <QuotationLifecycleModal
+          quotationId={quotation.id}
+          onClose={() => setShowQuoteLifecycle(false)}
+          onChanged={loadJobDetails}
+        />
       )}
 
       {/* PM Completion Meter Verification Modal (Amendment 4) */}

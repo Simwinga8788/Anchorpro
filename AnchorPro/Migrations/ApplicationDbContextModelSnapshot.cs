@@ -415,6 +415,86 @@ namespace AnchorPro.Migrations
                     b.ToTable("Contracts");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.CreditNote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("CreditNoteNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("InvoiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("IssueDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("IssuedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("TenantId", "CreditNoteNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CreditNotes_Tenant_Number");
+
+                    b.ToTable("CreditNotes");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.Customer", b =>
                 {
                     b.Property<int>("Id")
@@ -1386,8 +1466,16 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<decimal>("CreditAppliedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int?>("CustomerId")
                         .HasColumnType("integer");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime?>("DueDate")
                         .HasColumnType("timestamp without time zone");
@@ -1399,6 +1487,9 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<int>("InvoiceType")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("JobCardId")
                         .HasColumnType("integer");
 
@@ -1407,6 +1498,9 @@ namespace AnchorPro.Migrations
                         .HasColumnType("character varying(500)");
 
                     b.Property<int>("PaymentStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QuotationId")
                         .HasColumnType("integer");
 
                     b.Property<decimal>("Subtotal")
@@ -1439,7 +1533,67 @@ namespace AnchorPro.Migrations
 
                     b.HasIndex("JobCardId");
 
+                    b.HasIndex("QuotationId");
+
                     b.ToTable("Invoices");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.InvoiceLineItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Category")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("InvoiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.ToTable("InvoiceLineItems");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.InvoicePayment", b =>
@@ -2830,6 +2984,13 @@ namespace AnchorPro.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("AcceptedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CommercialConditions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -2837,10 +2998,31 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<string>("CustomerAcceptedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<int?>("CustomerId")
                         .HasColumnType("integer");
 
+                    b.Property<decimal>("DiscountAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateTime>("ExpiryDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("InternalApprovalNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("InternalApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("InternalApprovedById")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<DateTime?>("IssuedAt")
                         .HasColumnType("timestamp without time zone");
 
                     b.Property<int>("JobCardId")
@@ -2849,6 +3031,14 @@ namespace AnchorPro.Migrations
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("PaymentTerms")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PreparedById")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
 
                     b.Property<string>("QuotationNumber")
                         .IsRequired()
@@ -2891,6 +3081,9 @@ namespace AnchorPro.Migrations
                         .HasMaxLength(85)
                         .HasColumnType("character varying(85)");
 
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
@@ -2898,6 +3091,138 @@ namespace AnchorPro.Migrations
                     b.HasIndex("JobCardId");
 
                     b.ToTable("Quotations");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.QuotationLineItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Category")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<int>("QuotationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuotationId");
+
+                    b.ToTable("QuotationLineItems");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.QuotationRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ChangeSummary")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("LineItemsSnapshotJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("QuotationId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RevisedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("RevisedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(85)
+                        .HasColumnType("character varying(85)");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuotationId", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_QuotationRevisions_Quote_Version");
+
+                    b.ToTable("QuotationRevisions");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.ReportDefinition", b =>
@@ -4018,6 +4343,24 @@ namespace AnchorPro.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.CreditNote", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AnchorPro.Data.Entities.Invoice", "Invoice")
+                        .WithMany("CreditNotes")
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Invoice");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.DowntimeEntry", b =>
                 {
                     b.HasOne("AnchorPro.Data.Entities.DowntimeCategory", "DowntimeCategory")
@@ -4174,11 +4517,29 @@ namespace AnchorPro.Migrations
                         .WithMany()
                         .HasForeignKey("JobCardId");
 
+                    b.HasOne("AnchorPro.Data.Entities.Quotation", "Quotation")
+                        .WithMany()
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Contract");
 
                     b.Navigation("Customer");
 
                     b.Navigation("JobCard");
+
+                    b.Navigation("Quotation");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.InvoiceLineItem", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Invoice", "Invoice")
+                        .WithMany("LineItems")
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Invoice");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.InvoicePayment", b =>
@@ -4548,6 +4909,28 @@ namespace AnchorPro.Migrations
                     b.Navigation("JobCard");
                 });
 
+            modelBuilder.Entity("AnchorPro.Data.Entities.QuotationLineItem", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Quotation", "Quotation")
+                        .WithMany("LineItems")
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Quotation");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.QuotationRevision", b =>
+                {
+                    b.HasOne("AnchorPro.Data.Entities.Quotation", "Quotation")
+                        .WithMany("Revisions")
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Quotation");
+                });
+
             modelBuilder.Entity("AnchorPro.Data.Entities.ReportDefinition", b =>
                 {
                     b.HasOne("AnchorPro.Data.Entities.Department", "Department")
@@ -4767,6 +5150,10 @@ namespace AnchorPro.Migrations
 
             modelBuilder.Entity("AnchorPro.Data.Entities.Invoice", b =>
                 {
+                    b.Navigation("CreditNotes");
+
+                    b.Navigation("LineItems");
+
                     b.Navigation("Payments");
                 });
 
@@ -4809,6 +5196,13 @@ namespace AnchorPro.Migrations
             modelBuilder.Entity("AnchorPro.Data.Entities.PurchaseRequisition", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("AnchorPro.Data.Entities.Quotation", b =>
+                {
+                    b.Navigation("LineItems");
+
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("AnchorPro.Data.Entities.Supplier", b =>

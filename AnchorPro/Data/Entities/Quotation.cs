@@ -39,5 +39,38 @@ namespace AnchorPro.Data.Entities
 
         [MaxLength(500)]
         public string? Notes { get; set; }
+
+        // Phase 3: Quotation Lifecycle, Versioning & Commercial Approval
+        public int VersionNumber { get; set; } = 1;
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal DiscountAmount { get; set; } = 0m;
+
+        [MaxLength(200)]
+        public string? PaymentTerms { get; set; }
+
+        [MaxLength(1000)]
+        public string? CommercialConditions { get; set; }
+
+        [MaxLength(85)]
+        public string? PreparedById { get; set; }
+
+        [MaxLength(85)]
+        public string? InternalApprovedById { get; set; }
+
+        public DateTime? InternalApprovedAt { get; set; }
+
+        [MaxLength(500)]
+        public string? InternalApprovalNotes { get; set; }
+
+        public DateTime? IssuedAt { get; set; }
+
+        public DateTime? AcceptedAt { get; set; }
+
+        [MaxLength(120)]
+        public string? CustomerAcceptedBy { get; set; }
+
+        public ICollection<QuotationLineItem> LineItems { get; set; } = new List<QuotationLineItem>();
+        public ICollection<QuotationRevision> Revisions { get; set; } = new List<QuotationRevision>();
     }
 }

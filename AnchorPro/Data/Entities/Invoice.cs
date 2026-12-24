@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using AnchorPro.Data.Enums;
 
 namespace AnchorPro.Data.Entities
 {
@@ -7,6 +8,12 @@ namespace AnchorPro.Data.Entities
     {
         [MaxLength(30)]
         public string? InvoiceNumber { get; set; } = string.Empty;   // e.g. INV-2026-0001
+
+        // Phase 3: Progressive billing support (Standard / Deposit / Progress / Final)
+        public InvoiceType InvoiceType { get; set; } = InvoiceType.Standard;
+
+        public int? QuotationId { get; set; }
+        public Quotation? Quotation { get; set; }
 
         // Link to the originating job (nullable for ad-hoc invoices)
         public int? JobCardId { get; set; }
@@ -30,6 +37,9 @@ namespace AnchorPro.Data.Entities
         [Column(TypeName = "decimal(18,2)")]
         public decimal Subtotal { get; set; }
 
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal DiscountAmount { get; set; } = 0m;
+
         [Column(TypeName = "decimal(5,2)")]
         public decimal TaxRate { get; set; } = 16.00m;     // Default VAT % (16% for Zambia)
 
@@ -43,12 +53,17 @@ namespace AnchorPro.Data.Entities
         public decimal AmountPaid { get; set; }
 
         [Column(TypeName = "decimal(18,2)")]
+        public decimal CreditAppliedAmount { get; set; } = 0m;
+
+        [Column(TypeName = "decimal(18,2)")]
         public decimal Balance { get; set; }
 
         public InvoicePaymentStatus PaymentStatus { get; set; } = InvoicePaymentStatus.Unpaid;
 
         // Navigation
         public ICollection<InvoicePayment> Payments { get; set; } = new List<InvoicePayment>();
+        public ICollection<InvoiceLineItem> LineItems { get; set; } = new List<InvoiceLineItem>();
+        public ICollection<CreditNote> CreditNotes { get; set; } = new List<CreditNote>();
     }
 
     public enum InvoicePaymentStatus
