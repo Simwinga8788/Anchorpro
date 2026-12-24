@@ -14,11 +14,29 @@ namespace AnchorPro.Controllers
     public class IntelligenceController : ControllerBase
     {
         private readonly IIntelligenceService _intelligenceService;
+        private readonly IOperationalAdvisoryService _advisoryService;
 
-        public IntelligenceController(IIntelligenceService intelligenceService)
+        public IntelligenceController(
+            IIntelligenceService intelligenceService,
+            IOperationalAdvisoryService advisoryService)
         {
             _intelligenceService = intelligenceService;
+            _advisoryService = advisoryService;
         }
+
+        // ── PHASE 6: READ-ONLY ADVISORY OPERATIONAL INTELLIGENCE ──────────────
+
+        /// <summary>
+        /// GET /api/intelligence/advisories?days=30
+        /// Strictly read-only operational advisories: bottlenecks, scheduling conflicts,
+        /// alternative schedule recommendations, completion forecasts, technician overload,
+        /// recurring equipment failures, cost variance alerts, and 5-question executive brief.
+        /// Never mutates approved quotations, schedules, job cards, or financial records.
+        /// </summary>
+        [HttpGet("advisories")]
+        [Authorize(Roles = "Admin,Supervisor,Planner,Finance")]
+        public async Task<ActionResult> GetOperationalAdvisories([FromQuery] int days = 30)
+            => Ok(await _advisoryService.GetOperationalAdvisoriesAsync(days));
 
         // ── EXECUTIVE SUMMARY ─────────────────────────────────────────────────
 

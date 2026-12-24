@@ -131,6 +131,7 @@ builder.Services.AddScoped<AnchorPro.Services.Interfaces.ICurrentTenantService, 
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.ICustomerService, AnchorPro.Services.CustomerService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.ISafetyService, AnchorPro.Services.SafetyService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IIntelligenceService, AnchorPro.Services.IntelligenceService>();
+builder.Services.AddScoped<AnchorPro.Services.Interfaces.IOperationalAdvisoryService, AnchorPro.Services.OperationalAdvisoryService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IFinancialService, AnchorPro.Services.FinancialService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.ICommercialFinanceService, AnchorPro.Services.CommercialFinanceService>();
 builder.Services.AddScoped<AnchorPro.Services.Interfaces.IQuotationService, AnchorPro.Services.QuotationService>();

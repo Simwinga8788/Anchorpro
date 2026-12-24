@@ -594,6 +594,7 @@ export const intelligenceApi = {
   getInventoryConsumption:  (days = 30)   => apiFetch<any[]>(`/api/intelligence/inventory-consumption?${dateRange(days)}`),
   getSubcontractorDependency:(days = 30)  => apiFetch<any[]>(`/api/intelligence/subcontractor-dependency?${dateRange(days)}`),
   getBottlenecks:           (days = 30)   => apiFetch<any[]>(`/api/intelligence/bottlenecks?${dateRange(days)}`),
+  getAdvisories:            (days = 30)   => apiFetch<any>(`/api/intelligence/advisories?days=${days}`),
 };
 
 // ─── Reporting API ── /api/reporting ───────────────────────────────────────────
