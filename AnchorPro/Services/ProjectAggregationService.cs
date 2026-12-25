@@ -66,25 +66,36 @@ namespace AnchorPro.Services
             return (currency.Trim().ToUpperInvariant(), defaultLaborRate);
         }
 
+        private async Task<T> QueryAsync<T>(Func<ApplicationDbContext, Task<T>> query)
+        {
+            using var ctx = _factory.CreateDbContext();
+            return await query(ctx);
+        }
+
         public async Task<ProjectPortfolioResponseDto> GetPortfolioAsync(string? statusFilter = null, int? customerId = null, string? search = null)
         {
-            using var context = _factory.CreateDbContext();
-            var (currency, _) = await LoadTenantFinancialDefaultsAsync(context);
+            // Wave 1: Load financial defaults and filtered projects in parallel
+            var defaultsTask = QueryAsync(ctx => LoadTenantFinancialDefaultsAsync(ctx));
+            var projectsTask = QueryAsync(ctx =>
+            {
+                var query = ctx.Projects
+                    .Include(p => p.Customer)
+                    .Include(p => p.Contract)
+                    .Include(p => p.ProjectManager)
+                    .AsNoTracking()
+                    .AsQueryable();
 
-            var query = context.Projects
-                .Include(p => p.Customer)
-                .Include(p => p.Contract)
-                .Include(p => p.ProjectManager)
-                .AsNoTracking()
-                .AsQueryable();
+                if (!string.IsNullOrWhiteSpace(statusFilter) && Enum.TryParse<ProjectStatus>(statusFilter, true, out var st))
+                    query = query.Where(p => p.Status == st);
+                if (customerId.HasValue)
+                    query = query.Where(p => p.CustomerId == customerId.Value);
 
-            if (!string.IsNullOrWhiteSpace(statusFilter) && Enum.TryParse<ProjectStatus>(statusFilter, true, out var st))
-                query = query.Where(p => p.Status == st);
+                return query.OrderByDescending(p => p.CreatedAt).ToListAsync();
+            });
 
-            if (customerId.HasValue)
-                query = query.Where(p => p.CustomerId == customerId.Value);
-
-            var projects = await query.OrderByDescending(p => p.CreatedAt).ToListAsync();
+            await Task.WhenAll(defaultsTask, projectsTask);
+            var (currency, defaultLaborRate) = defaultsTask.Result;
+            var projects = projectsTask.Result;
 
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -95,11 +106,131 @@ namespace AnchorPro.Services
                     (p.Customer?.Name?.ToLowerInvariant().Contains(q) ?? false)).ToList();
             }
 
-            var items = new List<ProjectListItemDto>();
+            if (projects.Count == 0)
+            {
+                return new ProjectPortfolioResponseDto { Currency = currency };
+            }
+
+            var pIds = projects.Select(p => p.Id).ToList();
+            var tenantIds = projects.Where(p => p.TenantId.HasValue).Select(p => p.TenantId!.Value).Distinct().ToList();
+
+            // Wave 2: Batch-load all project-keyed collections in parallel (replaces N*18 sequential queries!)
+            var usersTask = QueryAsync(ctx => ctx.Users.AsNoTracking()
+                .Where(u => tenantIds.Count == 0 || (u.TenantId.HasValue && tenantIds.Contains(u.TenantId.Value)))
+                .ToListAsync());
+            var phasesTask = QueryAsync(ctx => ctx.ProjectPhases.AsNoTracking()
+                .Where(ph => pIds.Contains(ph.ProjectId))
+                .OrderBy(ph => ph.Sequence).ThenBy(ph => ph.Id)
+                .ToListAsync());
+            var wpsTask = QueryAsync(ctx => ctx.WorkPackages.AsNoTracking()
+                .Where(wp => pIds.Contains(wp.ProjectId))
+                .OrderBy(wp => wp.ProjectPhaseId).ThenBy(wp => wp.Code)
+                .ToListAsync());
+            var crsTask = QueryAsync(ctx => ctx.ProjectChangeRequests.AsNoTracking()
+                .Where(cr => pIds.Contains(cr.ProjectId))
+                .ToListAsync());
+            var holdsTask = QueryAsync(ctx => ctx.ProjectHoldEvents.AsNoTracking()
+                .Where(h => pIds.Contains(h.ProjectId))
+                .OrderByDescending(h => h.HeldAt)
+                .ToListAsync());
+            var risksTask = QueryAsync(ctx => ctx.ProjectRisksAndIssues.AsNoTracking()
+                .Where(r => pIds.Contains(r.ProjectId))
+                .ToListAsync());
+            var jobsTask = QueryAsync(ctx => ctx.JobCards
+                .Include(j => j.Equipment)
+                .Include(j => j.AssignedTechnician)
+                .Include(j => j.JobTasks).ThenInclude(t => t.AssignedTechnician)
+                .Include(j => j.JobCardParts)
+                .AsNoTracking()
+                .Where(j => j.ProjectId.HasValue && pIds.Contains(j.ProjectId.Value) && j.Status != JobStatus.Cancelled)
+                .ToListAsync());
+            var splitsTask = QueryAsync(ctx => ctx.ProjectCostAllocations
+                .Include(a => a.Expense)
+                .AsNoTracking()
+                .Where(a => pIds.Contains(a.ProjectId))
+                .ToListAsync());
+
+            await Task.WhenAll(usersTask, phasesTask, wpsTask, crsTask, holdsTask, risksTask, jobsTask, splitsTask);
+
+            var allUsers = usersTask.Result;
+            var phasesByProj = phasesTask.Result.ToLookup(x => x.ProjectId);
+            var wpsByProj = wpsTask.Result.ToLookup(x => x.ProjectId);
+            var crsByProj = crsTask.Result.ToLookup(x => x.ProjectId);
+            var holdsByProj = holdsTask.Result.ToLookup(x => x.ProjectId);
+            var risksByProj = risksTask.Result.ToLookup(x => x.ProjectId);
+            var allJobs = jobsTask.Result;
+            var jobsByProj = allJobs.ToLookup(j => j.ProjectId!.Value);
+            var allJobIds = allJobs.Select(j => j.Id).ToHashSet();
+            var splitsByProj = splitsTask.Result.ToLookup(a => a.ProjectId);
+
+            // Wave 3: Batch-load POs, Expenses, and Invoices across all projects & linked jobs in parallel
+            var posTask = QueryAsync(ctx => ctx.PurchaseOrders
+                .Include(po => po.Supplier)
+                .Include(po => po.Items)
+                .AsNoTracking()
+                .Where(po => po.Status != PurchaseOrderStatus.Cancelled &&
+                             po.Status != PurchaseOrderStatus.Rejected &&
+                             po.PoType != PurchaseOrderType.InventoryReplenishment &&
+                             ((po.ProjectId.HasValue && pIds.Contains(po.ProjectId.Value)) ||
+                              (po.JobCardId.HasValue && allJobIds.Contains(po.JobCardId.Value)) ||
+                              po.Items.Any(i => i.ProjectId.HasValue && pIds.Contains(i.ProjectId.Value))))
+                .ToListAsync());
+            var expensesTask = QueryAsync(ctx => ctx.Expenses.AsNoTracking()
+                .Where(e => (e.ProjectId.HasValue && pIds.Contains(e.ProjectId.Value)) ||
+                            (e.JobCardId.HasValue && allJobIds.Contains(e.JobCardId.Value)))
+                .ToListAsync());
+            var invoicesTask = QueryAsync(ctx => ctx.Invoices
+                .Include(i => i.Payments)
+                .Include(i => i.CreditNotes)
+                .AsNoTracking()
+                .Where(i => i.PaymentStatus != InvoicePaymentStatus.Cancelled &&
+                            ((i.ProjectId.HasValue && pIds.Contains(i.ProjectId.Value)) ||
+                             (i.JobCardId.HasValue && allJobIds.Contains(i.JobCardId.Value))))
+                .ToListAsync());
+
+            await Task.WhenAll(posTask, expensesTask, invoicesTask);
+            var allPos = posTask.Result;
+            var allExpenses = expensesTask.Result;
+            var allInvoices = invoicesTask.Result;
+
+            // Assemble all portfolio items purely in memory (zero extra DB calls)
+            var items = new List<ProjectListItemDto>(projects.Count);
+            var now = DateTime.UtcNow;
+
             foreach (var p in projects)
             {
-                var d = await BuildDossierCoreAsync(context, p, currency);
-                var now = DateTime.UtcNow;
+                var pJobs = jobsByProj[p.Id].ToList();
+                var pJobIds = pJobs.Select(j => j.Id).ToHashSet();
+                var pPos = allPos.Where(po =>
+                    po.ProjectId == p.Id ||
+                    (po.JobCardId.HasValue && pJobIds.Contains(po.JobCardId.Value)) ||
+                    po.Items.Any(i => i.ProjectId == p.Id)).ToList();
+                var pExps = allExpenses.Where(e =>
+                    e.ProjectId == p.Id || (e.JobCardId.HasValue && pJobIds.Contains(e.JobCardId.Value))).ToList();
+                var pInvs = allInvoices.Where(i =>
+                    i.ProjectId == p.Id || (i.JobCardId.HasValue && pJobIds.Contains(i.JobCardId.Value))).ToList();
+
+                var slice = new ProjectDataSlice
+                {
+                    Users = allUsers,
+                    Phases = phasesByProj[p.Id].ToList(),
+                    WorkPackages = wpsByProj[p.Id].ToList(),
+                    Milestones = new List<ProjectMilestone>(),
+                    Baselines = new List<ProjectBaseline>(),
+                    ChangeRequests = crsByProj[p.Id].ToList(),
+                    HoldEvents = holdsByProj[p.Id].ToList(),
+                    RisksIssues = risksByProj[p.Id].ToList(),
+                    Documents = new List<ProjectDocument>(),
+                    Closeout = null,
+                    JobCards = pJobs,
+                    CandidatePos = pPos,
+                    DirectAndJobExpenses = pExps,
+                    SplitAllocations = splitsByProj[p.Id].ToList(),
+                    Quotations = new List<Quotation>(),
+                    Invoices = pInvs
+                };
+
+                var d = AssembleDossier(p, currency, defaultLaborRate, slice, 0m);
                 bool isDelayed = p.Status is ProjectStatus.Active or ProjectStatus.Draft &&
                                  p.PlannedEndDate.HasValue && p.PlannedEndDate.Value.Date < now.Date;
                 bool isOverBudget = d.Financials.RevisedBudget > 0 && d.Financials.TotalExposure > d.Financials.RevisedBudget;
@@ -169,6 +300,26 @@ namespace AnchorPro.Services
             };
         }
 
+        private sealed class ProjectDataSlice
+        {
+            public List<ApplicationUser> Users { get; set; } = new();
+            public List<ProjectPhase> Phases { get; set; } = new();
+            public List<WorkPackage> WorkPackages { get; set; } = new();
+            public List<ProjectMilestone> Milestones { get; set; } = new();
+            public List<ProjectBaseline> Baselines { get; set; } = new();
+            public List<ProjectChangeRequest> ChangeRequests { get; set; } = new();
+            public List<ProjectHoldEvent> HoldEvents { get; set; } = new();
+            public List<ProjectRiskIssue> RisksIssues { get; set; } = new();
+            public List<ProjectDocument> Documents { get; set; } = new();
+            public ProjectCloseout? Closeout { get; set; }
+            public List<JobCard> JobCards { get; set; } = new();
+            public List<PurchaseOrder> CandidatePos { get; set; } = new();
+            public List<Expense> DirectAndJobExpenses { get; set; } = new();
+            public List<ProjectCostAllocation> SplitAllocations { get; set; } = new();
+            public List<Quotation> Quotations { get; set; } = new();
+            public List<Invoice> Invoices { get; set; } = new();
+        }
+
         public async Task<List<ProjectLookupDto>> GetLookupAsync()
         {
             using var context = _factory.CreateDbContext();
@@ -199,99 +350,81 @@ namespace AnchorPro.Services
 
         public async Task<ProjectDossierDto> GetProjectDossierAsync(int projectId)
         {
-            using var context = _factory.CreateDbContext();
-            var (currency, _) = await LoadTenantFinancialDefaultsAsync(context);
-
-            var project = await context.Projects
+            // Wave 1: Load project, defaults, phases, work packages, milestones, baselines, CRs, holds, RAID, docs, closeout, and job cards IN PARALLEL
+            var defaultsTask = QueryAsync(ctx => LoadTenantFinancialDefaultsAsync(ctx));
+            var projectTask = QueryAsync(ctx => ctx.Projects
                 .Include(p => p.Customer)
                 .Include(p => p.Contract)
                 .Include(p => p.ProjectManager)
                 .AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Id == projectId);
-
-            if (project == null)
-                throw new KeyNotFoundException($"Project #{projectId} not found.");
-
-            return await BuildDossierCoreAsync(context, project, currency);
-        }
-
-        private async Task<ProjectDossierDto> BuildDossierCoreAsync(ApplicationDbContext context, Project project, string currency)
-        {
-            var (_, defaultLaborRate) = await LoadTenantFinancialDefaultsAsync(context);
-            decimal fallbackCostRate = Math.Round(defaultLaborRate * 0.5m, 2);
-
-            var users = await context.Users.AsNoTracking()
-                .Where(u => !project.TenantId.HasValue || u.TenantId == project.TenantId)
-                .ToListAsync();
-            var usersById = users.ToDictionary(u => u.Id, u => u);
-
-            var phases = await context.ProjectPhases.AsNoTracking()
-                .Where(ph => ph.ProjectId == project.Id)
+                .FirstOrDefaultAsync(p => p.Id == projectId));
+            var phasesTask = QueryAsync(ctx => ctx.ProjectPhases.AsNoTracking()
+                .Where(ph => ph.ProjectId == projectId)
                 .OrderBy(ph => ph.Sequence).ThenBy(ph => ph.Id)
-                .ToListAsync();
-            var phasesById = phases.ToDictionary(ph => ph.Id, ph => ph);
-
-            var workPackages = await context.WorkPackages.AsNoTracking()
-                .Where(wp => wp.ProjectId == project.Id)
+                .ToListAsync());
+            var wpsTask = QueryAsync(ctx => ctx.WorkPackages.AsNoTracking()
+                .Where(wp => wp.ProjectId == projectId)
                 .OrderBy(wp => wp.ProjectPhaseId).ThenBy(wp => wp.Code)
-                .ToListAsync();
-            var wpsById = workPackages.ToDictionary(wp => wp.Id, wp => wp);
-
-            var milestones = await context.ProjectMilestones
+                .ToListAsync());
+            var milestonesTask = QueryAsync(ctx => ctx.ProjectMilestones
                 .Include(m => m.LinkedInvoice)
                 .AsNoTracking()
-                .Where(m => m.ProjectId == project.Id)
+                .Where(m => m.ProjectId == projectId)
                 .OrderBy(m => m.Sequence).ThenBy(m => m.PlannedDate)
-                .ToListAsync();
-            var milestonesById = milestones.ToDictionary(m => m.Id, m => m);
-
-            var baselines = await context.ProjectBaselines
+                .ToListAsync());
+            var baselinesTask = QueryAsync(ctx => ctx.ProjectBaselines
                 .Include(b => b.ChangeRequest)
                 .AsNoTracking()
-                .Where(b => b.ProjectId == project.Id)
+                .Where(b => b.ProjectId == projectId)
                 .OrderBy(b => b.BaselineNumber)
-                .ToListAsync();
-
-            var changeRequests = await context.ProjectChangeRequests
+                .ToListAsync());
+            var crsTask = QueryAsync(ctx => ctx.ProjectChangeRequests
                 .Include(cr => cr.LinkedQuotation)
                 .AsNoTracking()
-                .Where(cr => cr.ProjectId == project.Id)
+                .Where(cr => cr.ProjectId == projectId)
                 .OrderByDescending(cr => cr.CreatedAt)
-                .ToListAsync();
-
-            var holdEvents = await context.ProjectHoldEvents.AsNoTracking()
-                .Where(h => h.ProjectId == project.Id)
+                .ToListAsync());
+            var holdsTask = QueryAsync(ctx => ctx.ProjectHoldEvents.AsNoTracking()
+                .Where(h => h.ProjectId == projectId)
                 .OrderByDescending(h => h.HeldAt)
-                .ToListAsync();
-
-            var risksIssues = await context.ProjectRisksAndIssues.AsNoTracking()
-                .Where(r => r.ProjectId == project.Id)
+                .ToListAsync());
+            var risksTask = QueryAsync(ctx => ctx.ProjectRisksAndIssues.AsNoTracking()
+                .Where(r => r.ProjectId == projectId)
                 .OrderByDescending(r => r.CreatedAt)
-                .ToListAsync();
-
-            var documents = await context.ProjectDocuments.AsNoTracking()
-                .Where(d => d.ProjectId == project.Id)
+                .ToListAsync());
+            var docsTask = QueryAsync(ctx => ctx.ProjectDocuments.AsNoTracking()
+                .Where(d => d.ProjectId == projectId)
                 .OrderByDescending(d => d.CreatedAt)
-                .ToListAsync();
-
-            var closeout = await context.ProjectCloseouts.AsNoTracking()
-                .FirstOrDefaultAsync(c => c.ProjectId == project.Id);
-
-            // ── Authoritative Linked Job Cards, Tasks, Parts ──
-            var jobCards = await context.JobCards
+                .ToListAsync());
+            var closeoutTask = QueryAsync(ctx => ctx.ProjectCloseouts.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.ProjectId == projectId));
+            var jobsTask = QueryAsync(ctx => ctx.JobCards
                 .Include(j => j.Equipment)
                 .Include(j => j.AssignedTechnician)
                 .Include(j => j.JobTasks).ThenInclude(t => t.AssignedTechnician)
                 .Include(j => j.JobCardParts)
                 .AsNoTracking()
-                .Where(j => j.ProjectId == project.Id && j.Status != JobStatus.Cancelled)
+                .Where(j => j.ProjectId == projectId && j.Status != JobStatus.Cancelled)
                 .OrderByDescending(j => j.CreatedAt)
-                .ToListAsync();
-            var jobIds = jobCards.Select(j => j.Id).ToHashSet();
-            var jobsById = jobCards.ToDictionary(j => j.Id, j => j);
+                .ToListAsync());
 
-            // ── Authoritative PO Items (deduplicated strictly by PurchaseOrderItem.Id, excluding InventoryReplenishment) ──
-            var candidatePos = await context.PurchaseOrders
+            await Task.WhenAll(
+                defaultsTask, projectTask, phasesTask, wpsTask, milestonesTask,
+                baselinesTask, crsTask, holdsTask, risksTask, docsTask, closeoutTask, jobsTask);
+
+            var project = projectTask.Result;
+            if (project == null)
+                throw new KeyNotFoundException($"Project #{projectId} not found.");
+
+            var (currency, defaultLaborRate) = defaultsTask.Result;
+            var jobCards = jobsTask.Result;
+            var jobIds = jobCards.Select(j => j.Id).ToHashSet();
+
+            // Wave 2: Load Users, POs, Expenses, Split Allocations, Quotations, and Invoices IN PARALLEL
+            var usersTask = QueryAsync(ctx => ctx.Users.AsNoTracking()
+                .Where(u => !project.TenantId.HasValue || u.TenantId == project.TenantId)
+                .ToListAsync());
+            var posTask = QueryAsync(ctx => ctx.PurchaseOrders
                 .Include(po => po.Supplier)
                 .Include(po => po.Items)
                 .AsNoTracking()
@@ -301,12 +434,164 @@ namespace AnchorPro.Services
                              (po.ProjectId == project.Id ||
                               (po.JobCardId.HasValue && jobIds.Contains(po.JobCardId.Value)) ||
                               po.Items.Any(i => i.ProjectId == project.Id)))
+                .ToListAsync());
+            var expensesTask = QueryAsync(ctx => ctx.Expenses.AsNoTracking()
+                .Where(e => e.ProjectId == project.Id || (e.JobCardId.HasValue && jobIds.Contains(e.JobCardId.Value)))
+                .OrderByDescending(e => e.ExpenseDate)
+                .ToListAsync());
+            var splitsTask = QueryAsync(ctx => ctx.ProjectCostAllocations
+                .Include(a => a.Expense)
+                .AsNoTracking()
+                .Where(a => a.ProjectId == project.Id)
+                .OrderByDescending(a => a.CreatedAt)
+                .ToListAsync());
+            var quotesTask = QueryAsync(ctx => ctx.Quotations.AsNoTracking()
+                .Where(q => q.ProjectId == project.Id || (q.JobCardId.HasValue && jobIds.Contains(q.JobCardId.Value)))
+                .OrderByDescending(q => q.QuoteDate)
+                .ToListAsync());
+            var invoicesTask = QueryAsync(ctx => ctx.Invoices
+                .Include(i => i.Payments)
+                .Include(i => i.CreditNotes)
+                .AsNoTracking()
+                .Where(i => i.PaymentStatus != InvoicePaymentStatus.Cancelled &&
+                            (i.ProjectId == project.Id || (i.JobCardId.HasValue && jobIds.Contains(i.JobCardId.Value))))
+                .OrderByDescending(i => i.InvoiceDate)
+                .ToListAsync());
+
+            await Task.WhenAll(usersTask, posTask, expensesTask, splitsTask, quotesTask, invoicesTask);
+
+            var slice = new ProjectDataSlice
+            {
+                Users = usersTask.Result,
+                Phases = phasesTask.Result,
+                WorkPackages = wpsTask.Result,
+                Milestones = milestonesTask.Result,
+                Baselines = baselinesTask.Result,
+                ChangeRequests = crsTask.Result,
+                HoldEvents = holdsTask.Result,
+                RisksIssues = risksTask.Result,
+                Documents = docsTask.Result,
+                Closeout = closeoutTask.Result,
+                JobCards = jobCards,
+                CandidatePos = posTask.Result,
+                DirectAndJobExpenses = expensesTask.Result,
+                SplitAllocations = splitsTask.Result,
+                Quotations = quotesTask.Result,
+                Invoices = invoicesTask.Result
+            };
+
+            // Wave 3: Compute Cash Disbursed from VendorBills & LedgerEntries only if needed
+            decimal cashDisbursed = await ComputeCashDisbursedAsync(project.Id, slice);
+            return AssembleDossier(project, currency, defaultLaborRate, slice, cashDisbursed);
+        }
+
+        private async Task<decimal> ComputeCashDisbursedAsync(int projectId, ProjectDataSlice slice)
+        {
+            var jobsById = slice.JobCards.ToDictionary(j => j.Id, j => j);
+            var projectPoIds = new HashSet<int>();
+            var poProjectShare = new Dictionary<int, decimal>();
+            var seenPoItemIds = new HashSet<int>();
+
+            foreach (var po in slice.CandidatePos)
+            {
+                decimal poTotalVal = po.Items.Sum(i => i.QuantityOrdered * i.UnitCost);
+                decimal projectLineVal = 0m;
+                foreach (var item in po.Items)
+                {
+                    if (!seenPoItemIds.Add(item.Id)) continue;
+                    int? effProjId = item.ProjectId
+                        ?? po.ProjectId
+                        ?? (po.JobCardId.HasValue && jobsById.TryGetValue(po.JobCardId.Value, out var jc) ? jc.ProjectId : null);
+                    if (effProjId != projectId) continue;
+                    projectPoIds.Add(po.Id);
+                    projectLineVal += item.QuantityOrdered * item.UnitCost;
+                }
+                if (projectLineVal > 0m)
+                    poProjectShare[po.Id] = poTotalVal > 0m ? Math.Min(1m, projectLineVal / poTotalVal) : 1m;
+            }
+
+            var directExpIds = slice.DirectAndJobExpenses.Select(e => e.Id).ToHashSet();
+            var splitExpShares = new Dictionary<int, decimal>();
+            foreach (var a in slice.SplitAllocations)
+            {
+                if (a.Expense == null || directExpIds.Contains(a.ExpenseId)) continue;
+                decimal share = a.Expense.Amount > 0m ? Math.Min(1m, a.AllocatedAmount / a.Expense.Amount) : 0m;
+                splitExpShares[a.ExpenseId] = splitExpShares.GetValueOrDefault(a.ExpenseId) + share;
+            }
+
+            var allTrackedExpIds = directExpIds.Union(splitExpShares.Keys).ToHashSet();
+            if (!projectPoIds.Any() && !allTrackedExpIds.Any()) return 0m;
+
+            using var context = _factory.CreateDbContext();
+            var vbShareById = new Dictionary<int, decimal>();
+            if (projectPoIds.Any())
+            {
+                var vbs = await context.VendorBills.AsNoTracking()
+                    .Where(b => b.PurchaseOrderId.HasValue && projectPoIds.Contains(b.PurchaseOrderId.Value))
+                    .Select(b => new { b.Id, PoId = b.PurchaseOrderId!.Value })
+                    .ToListAsync();
+                foreach (var vb in vbs)
+                    vbShareById[vb.Id] = poProjectShare.GetValueOrDefault(vb.PoId, 1m);
+            }
+
+            var vbIds = vbShareById.Keys.ToHashSet();
+            if (!vbIds.Any() && !allTrackedExpIds.Any()) return 0m;
+
+            var ledgerOut = await context.LedgerEntries.AsNoTracking()
+                .Where(l => l.Type == LedgerTransactionType.Expense &&
+                            ((l.VendorBillId.HasValue && vbIds.Contains(l.VendorBillId.Value)) ||
+                             (l.ExpenseId.HasValue && allTrackedExpIds.Contains(l.ExpenseId.Value))))
                 .ToListAsync();
+
+            decimal cashDisbursed = 0m;
+            foreach (var l in ledgerOut)
+            {
+                if (l.VendorBillId.HasValue && vbShareById.TryGetValue(l.VendorBillId.Value, out var share))
+                    cashDisbursed += Math.Round(l.Amount * share, 2);
+                else if (l.ExpenseId.HasValue)
+                {
+                    if (directExpIds.Contains(l.ExpenseId.Value))
+                        cashDisbursed += l.Amount;
+                    else if (splitExpShares.TryGetValue(l.ExpenseId.Value, out var eShare))
+                        cashDisbursed += Math.Round(l.Amount * eShare, 2);
+                }
+            }
+            return Math.Round(cashDisbursed, 2);
+        }
+
+        private ProjectDossierDto AssembleDossier(
+            Project project,
+            string currency,
+            decimal defaultLaborRate,
+            ProjectDataSlice slice,
+            decimal cashDisbursed)
+        {
+            decimal fallbackCostRate = Math.Round(defaultLaborRate * 0.5m, 2);
+
+            var usersById = slice.Users.ToDictionary(u => u.Id, u => u);
+            var phases = slice.Phases;
+            var phasesById = phases.ToDictionary(ph => ph.Id, ph => ph);
+            var workPackages = slice.WorkPackages;
+            var wpsById = workPackages.ToDictionary(wp => wp.Id, wp => wp);
+            var milestones = slice.Milestones;
+            var milestonesById = milestones.ToDictionary(m => m.Id, m => m);
+            var baselines = slice.Baselines;
+            var changeRequests = slice.ChangeRequests;
+            var holdEvents = slice.HoldEvents;
+            var risksIssues = slice.RisksIssues;
+            var documents = slice.Documents;
+            var closeout = slice.Closeout;
+            var jobCards = slice.JobCards;
+            var jobIds = jobCards.Select(j => j.Id).ToHashSet();
+            var jobsById = jobCards.ToDictionary(j => j.Id, j => j);
+
+            // ── Authoritative PO Items (deduplicated strictly by PurchaseOrderItem.Id, excluding InventoryReplenishment) ──
+            var candidatePos = slice.CandidatePos;
 
             var attributedPoLines = new List<(PurchaseOrder Po, PurchaseOrderItem Item, int? EffectiveWpId, decimal Committed, decimal Accrued)>();
             var seenPoItemIds = new HashSet<int>();
             var projectPoIds = new HashSet<int>();
-            var poProjectShare = new Dictionary<int, decimal>(); // For pro-rating VendorBill cash disbursements
+            var poProjectShare = new Dictionary<int, decimal>();
 
             foreach (var po in candidatePos)
             {
@@ -348,17 +633,8 @@ namespace AnchorPro.Services
             }
 
             // ── Authoritative Expenses & Split Allocations (strictly zero double-counting) ──
-            var directAndJobExpenses = await context.Expenses.AsNoTracking()
-                .Where(e => e.ProjectId == project.Id || (e.JobCardId.HasValue && jobIds.Contains(e.JobCardId.Value)))
-                .OrderByDescending(e => e.ExpenseDate)
-                .ToListAsync();
-
-            var splitAllocations = await context.ProjectCostAllocations
-                .Include(a => a.Expense)
-                .AsNoTracking()
-                .Where(a => a.ProjectId == project.Id)
-                .OrderByDescending(a => a.CreatedAt)
-                .ToListAsync();
+            var directAndJobExpenses = slice.DirectAndJobExpenses;
+            var splitAllocations = slice.SplitAllocations;
 
             var expenseItems = new List<ProjectExpenseItemDto>();
             var directExpIds = new HashSet<int>();
@@ -534,20 +810,9 @@ namespace AnchorPro.Services
                 }
             }
 
-            // ── Authoritative Quotations, Invoices, Payments, Credit Notes & Cash Disbursed ──
-            var quotations = await context.Quotations.AsNoTracking()
-                .Where(q => q.ProjectId == project.Id || (q.JobCardId.HasValue && jobIds.Contains(q.JobCardId.Value)))
-                .OrderByDescending(q => q.QuoteDate)
-                .ToListAsync();
-
-            var invoices = await context.Invoices
-                .Include(i => i.Payments)
-                .Include(i => i.CreditNotes)
-                .AsNoTracking()
-                .Where(i => i.PaymentStatus != InvoicePaymentStatus.Cancelled &&
-                            (i.ProjectId == project.Id || (i.JobCardId.HasValue && jobIds.Contains(i.JobCardId.Value))))
-                .OrderByDescending(i => i.InvoiceDate)
-                .ToListAsync();
+            // ── Authoritative Quotations, Invoices, Payments & Credit Notes (preloaded in slice) ──
+            var quotations = slice.Quotations;
+            var invoices = slice.Invoices;
 
             decimal grossInvoiced = invoices.Sum(i => Math.Max(0m, i.Subtotal - i.DiscountAmount));
             decimal creditNotesTotal = invoices.SelectMany(i => i.CreditNotes)
@@ -556,40 +821,6 @@ namespace AnchorPro.Services
             decimal netInvoiced = Math.Max(0m, grossInvoiced - creditNotesTotal);
             decimal cashReceived = invoices.SelectMany(i => i.Payments).Sum(p => p.Amount);
             decimal outstandingReceivables = invoices.Sum(i => i.Balance);
-
-            // Cash disbursed from authoritative LedgerEntries (VendorBills linked to project POs + project Expenses)
-            var projectVendorBillIds = projectPoIds.Any()
-                ? await context.VendorBills.AsNoTracking()
-                    .Where(b => b.PurchaseOrderId.HasValue && projectPoIds.Contains(b.PurchaseOrderId.Value))
-                    .Select(b => new { b.Id, PoId = b.PurchaseOrderId!.Value })
-                    .ToListAsync()
-                : new();
-            var vbShareById = projectVendorBillIds.ToDictionary(x => x.Id, x => poProjectShare.GetValueOrDefault(x.PoId, 1m));
-            var vbIds = vbShareById.Keys.ToHashSet();
-            var allTrackedExpIds = directExpIds.Union(splitExpShares.Keys).ToHashSet();
-
-            decimal cashDisbursed = 0m;
-            if (vbIds.Any() || allTrackedExpIds.Any())
-            {
-                var ledgerOut = await context.LedgerEntries.AsNoTracking()
-                    .Where(l => l.Type == LedgerTransactionType.Expense &&
-                                ((l.VendorBillId.HasValue && vbIds.Contains(l.VendorBillId.Value)) ||
-                                 (l.ExpenseId.HasValue && allTrackedExpIds.Contains(l.ExpenseId.Value))))
-                    .ToListAsync();
-
-                foreach (var l in ledgerOut)
-                {
-                    if (l.VendorBillId.HasValue && vbShareById.TryGetValue(l.VendorBillId.Value, out var share))
-                        cashDisbursed += Math.Round(l.Amount * share, 2);
-                    else if (l.ExpenseId.HasValue)
-                    {
-                        if (directExpIds.Contains(l.ExpenseId.Value))
-                            cashDisbursed += l.Amount;
-                        else if (splitExpShares.TryGetValue(l.ExpenseId.Value, out var eShare))
-                            cashDisbursed += Math.Round(l.Amount * eShare, 2);
-                    }
-                }
-            }
 
             // ── Budget & Approved Change Requests ──
             decimal approvedCrDelta = changeRequests
