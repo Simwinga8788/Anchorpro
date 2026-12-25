@@ -425,6 +425,9 @@ namespace AnchorPro.Services
                     if (!projExists) throw new ArgumentException("Selected Project was not found.");
                 }
 
+                expense.ExpenseDate = expense.ExpenseDate == default
+                    ? DateTime.UtcNow
+                    : DateTime.SpecifyKind(expense.ExpenseDate, DateTimeKind.Utc);
                 expense.CreatedAt = DateTime.UtcNow;
                 expense.CreatedBy = userId;
                 expense.RecordedBy = userId;

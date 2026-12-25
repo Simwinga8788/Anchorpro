@@ -769,10 +769,12 @@ function ExpensesTab({ usersMap }: { usersMap: Record<string, string> }) {
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
+    const rawDate = (form.elements.namedItem('expenseDate') as HTMLInputElement)?.value;
     const expense: any = {
       description: (form.elements.namedItem('description') as HTMLInputElement).value,
       category: Number((form.elements.namedItem('category') as HTMLSelectElement).value),
       amount: Number((form.elements.namedItem('amount') as HTMLInputElement).value),
+      expenseDate: rawDate ? new Date(`${rawDate}T00:00:00Z`).toISOString() : new Date().toISOString(),
       jobCardId: attrMode === 'job' && attrJobId ? Number(attrJobId) : null,
       projectId: attrMode === 'project' && attrProjectId ? Number(attrProjectId) : null,
       workPackageId: attrMode === 'project' && attrWorkPackageId ? Number(attrWorkPackageId) : null,
@@ -874,6 +876,10 @@ function ExpensesTab({ usersMap }: { usersMap: Record<string, string> }) {
               <div className="form-group" style={{ marginBottom: 16 }}>
                 <label className="form-label">Description</label>
                 <input type="text" name="description" className="form-input" required maxLength={200} />
+              </div>
+              <div className="form-group" style={{ marginBottom: 16 }}>
+                <label className="form-label">Expense Date <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(backdate for prior spend)</span></label>
+                <input type="date" name="expenseDate" className="form-input" defaultValue={new Date().toISOString().slice(0, 10)} required />
               </div>
               <div className="form-group" style={{ marginBottom: 16 }}>
                 <label className="form-label">Amount ({_activeCurrency})</label>

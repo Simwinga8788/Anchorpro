@@ -27,6 +27,8 @@ interface NewProjectForm {
   progressMethod: number;
   plannedStartDate: string;
   plannedEndDate: string;
+  alreadyStarted: boolean;
+  actualStartDate: string;
   originalBudget: string;
   contractValue: string;
   description: string;
@@ -42,6 +44,8 @@ const BLANK_FORM: NewProjectForm = {
   progressMethod: 0,
   plannedStartDate: new Date().toISOString().slice(0, 10),
   plannedEndDate: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
+  alreadyStarted: false,
+  actualStartDate: '',
   originalBudget: '',
   contractValue: '',
   description: '',
@@ -150,6 +154,7 @@ export default function ProjectsPortfolioPage() {
         progressMethod: Number(form.progressMethod),
         plannedStartDate: form.plannedStartDate ? new Date(form.plannedStartDate).toISOString() : null,
         plannedEndDate: form.plannedEndDate ? new Date(form.plannedEndDate).toISOString() : null,
+        actualStartDate: form.alreadyStarted && form.actualStartDate ? new Date(form.actualStartDate).toISOString() : null,
         originalBudget: parseFloat(form.originalBudget) || 0,
         contractValue: parseFloat(form.contractValue) || 0,
         description: form.description.trim() || null,
@@ -582,6 +587,36 @@ export default function ProjectsPortfolioPage() {
                 onChange={e => setForm({ ...form, plannedEndDate: e.target.value })}
               />
             </div>
+          </div>
+
+          <div style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={form.alreadyStarted}
+                onChange={e => setForm({
+                  ...form,
+                  alreadyStarted: e.target.checked,
+                  actualStartDate: e.target.checked ? (form.actualStartDate || form.plannedStartDate) : '',
+                })}
+              />
+              <span>Already started before today (in-flight project onboarding)</span>
+            </label>
+            {form.alreadyStarted && (
+              <div className="form-field" style={{ margin: 0 }}>
+                <label className="form-label">Actual Start Date *</label>
+                <input
+                  type="date"
+                  required
+                  className="form-input"
+                  value={form.actualStartDate}
+                  onChange={e => setForm({ ...form, actualStartDate: e.target.value })}
+                />
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                  Preserved when Baseline 0 is frozen. Prior spend can be logged as backdated expenses.
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="form-row">

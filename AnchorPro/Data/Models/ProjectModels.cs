@@ -548,6 +548,7 @@ namespace AnchorPro.Data.Models
         public ProjectProgressMethod ProgressMethod { get; set; } = ProjectProgressMethod.PlannedHoursWeighted;
         public DateTime? PlannedStartDate { get; set; }
         public DateTime? PlannedEndDate { get; set; }
+        public DateTime? ActualStartDate { get; set; } // Optional for in-flight projects already started prior to system onboarding
         public decimal OriginalBudget { get; set; }
         public decimal ContractValue { get; set; }
     }
@@ -562,6 +563,8 @@ namespace AnchorPro.Data.Models
         public ProjectProgressMethod ProgressMethod { get; set; }
         public DateTime? PlannedStartDate { get; set; }
         public DateTime? PlannedEndDate { get; set; }
+        public DateTime? ActualStartDate { get; set; }
+        public DateTime? ActualEndDate { get; set; }
         public decimal? OriginalBudget { get; set; } // Allowed only before Baseline 0
         public decimal? ContractValue { get; set; }
         public ProjectStatus? Status { get; set; }

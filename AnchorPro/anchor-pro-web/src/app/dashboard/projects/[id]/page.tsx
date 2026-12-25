@@ -148,6 +148,7 @@ export default function ProjectDossierPage() {
       progressMethod: dossier.progressMethod ?? 0,
       plannedStartDate: fmtDateInput(dossier.plannedStartDate),
       plannedEndDate: fmtDateInput(dossier.plannedEndDate),
+      actualStartDate: fmtDateInput(dossier.actualStartDate),
       originalBudget: String(dossier.financials?.originalBudget ?? 0),
       contractValue: String(dossier.financials?.contractValue ?? 0),
       status: dossier.status ?? 0,
@@ -168,6 +169,7 @@ export default function ProjectDossierPage() {
         progressMethod: Number(projectForm.progressMethod),
         plannedStartDate: projectForm.plannedStartDate ? new Date(projectForm.plannedStartDate).toISOString() : null,
         plannedEndDate: projectForm.plannedEndDate ? new Date(projectForm.plannedEndDate).toISOString() : null,
+        actualStartDate: projectForm.actualStartDate ? new Date(projectForm.actualStartDate).toISOString() : null,
         originalBudget: dossier.isBaselined ? null : parseFloat(projectForm.originalBudget) || 0,
         contractValue: dossier.isBaselined ? null : parseFloat(projectForm.contractValue) || 0,
         status: Number(projectForm.status),
@@ -248,6 +250,7 @@ export default function ProjectDossierPage() {
     setPhaseForm({
       code: `P${seq}`, name: '', description: '', sequence: seq, dependsOnPhaseId: '',
       plannedStartDate: fmtDateInput(dossier.plannedStartDate), plannedEndDate: fmtDateInput(dossier.plannedEndDate),
+      actualStartDate: '',
       originalBudget: '0', status: 0,
     });
     setPhaseDrawerOpen(true);
@@ -259,6 +262,7 @@ export default function ProjectDossierPage() {
       code: p.code, name: p.name, description: p.description || '', sequence: p.sequence,
       dependsOnPhaseId: p.dependsOnPhaseId ? String(p.dependsOnPhaseId) : '',
       plannedStartDate: fmtDateInput(p.plannedStartDate), plannedEndDate: fmtDateInput(p.plannedEndDate),
+      actualStartDate: fmtDateInput(p.actualStartDate),
       originalBudget: String(p.originalBudget ?? 0), status: p.status ?? 0,
     });
     setPhaseDrawerOpen(true);
@@ -273,6 +277,7 @@ export default function ProjectDossierPage() {
         sequence: Number(phaseForm.sequence) || 1, dependsOnPhaseId: phaseForm.dependsOnPhaseId ? Number(phaseForm.dependsOnPhaseId) : null,
         plannedStartDate: phaseForm.plannedStartDate ? new Date(phaseForm.plannedStartDate).toISOString() : null,
         plannedEndDate: phaseForm.plannedEndDate ? new Date(phaseForm.plannedEndDate).toISOString() : null,
+        actualStartDate: phaseForm.actualStartDate ? new Date(phaseForm.actualStartDate).toISOString() : null,
         originalBudget: parseFloat(phaseForm.originalBudget) || 0, status: Number(phaseForm.status),
       };
       if (editingPhase) {
@@ -301,6 +306,7 @@ export default function ProjectDossierPage() {
       ownerId: '', dependsOnWorkPackageId: '', plannedHours: '40', weightPercent: '',
       budgetLabour: '0', budgetMaterials: '0', budgetSubcontracting: '0', budgetExpenses: '0',
       plannedStartDate: fmtDateInput(dossier.plannedStartDate), plannedEndDate: fmtDateInput(dossier.plannedEndDate),
+      actualStartDate: '',
       manualPercentComplete: '', status: 0,
     });
     setWpDrawerOpen(true);
@@ -316,6 +322,7 @@ export default function ProjectDossierPage() {
       budgetLabour: String(wp.originalBudgetLabour ?? 0), budgetMaterials: String(wp.originalBudgetMaterials ?? 0),
       budgetSubcontracting: String(wp.originalBudgetSubcontracting ?? 0), budgetExpenses: String(wp.originalBudgetExpenses ?? 0),
       plannedStartDate: fmtDateInput(wp.plannedStartDate), plannedEndDate: fmtDateInput(wp.plannedEndDate),
+      actualStartDate: fmtDateInput(wp.actualStartDate),
       manualPercentComplete: wp.manualPercentComplete != null ? String(wp.manualPercentComplete) : '', status: wp.status ?? 0,
     });
     setWpDrawerOpen(true);
@@ -341,6 +348,7 @@ export default function ProjectDossierPage() {
         budgetSubcontracting: parseFloat(wpForm.budgetSubcontracting) || 0, budgetExpenses: parseFloat(wpForm.budgetExpenses) || 0,
         plannedStartDate: wpForm.plannedStartDate ? new Date(wpForm.plannedStartDate).toISOString() : null,
         plannedEndDate: wpForm.plannedEndDate ? new Date(wpForm.plannedEndDate).toISOString() : null,
+        actualStartDate: wpForm.actualStartDate ? new Date(wpForm.actualStartDate).toISOString() : null,
         manualPercentComplete: wpForm.manualPercentComplete !== '' ? parseFloat(wpForm.manualPercentComplete) : null,
         status: Number(wpForm.status),
       };
@@ -495,6 +503,7 @@ export default function ProjectDossierPage() {
             {dossier.customerName}
             {dossier.projectManagerName ? ` · ${dossier.projectManagerName}` : ''}
             {` · ${fmtDate(dossier.plannedStartDate)} – ${fmtDate(dossier.plannedEndDate)}`}
+            {dossier.actualStartDate ? ` · Started ${fmtDate(dossier.actualStartDate)}` : ''}
             {dossier.scheduleVarianceDays ? (
               <span style={{ marginLeft: 6, fontWeight: 600, color: dossier.scheduleVarianceDays > 0 ? 'var(--accent-rose)' : 'var(--accent-emerald)' }}>
                 ({dossier.scheduleVarianceDays > 0 ? `+${dossier.scheduleVarianceDays}d` : `${dossier.scheduleVarianceDays}d`})
@@ -1062,6 +1071,10 @@ export default function ProjectDossierPage() {
             <div className="form-field"><label className="form-label">Planned Start</label><input type="date" className="form-input" value={projectForm.plannedStartDate || ''} onChange={e => setProjectForm({ ...projectForm, plannedStartDate: e.target.value })} /></div>
             <div className="form-field"><label className="form-label">Planned End</label><input type="date" className="form-input" value={projectForm.plannedEndDate || ''} onChange={e => setProjectForm({ ...projectForm, plannedEndDate: e.target.value })} /></div>
           </div>
+          <div className="form-field">
+            <label className="form-label">Actual Start Date <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(backdate for in-flight projects)</span></label>
+            <input type="date" className="form-input" value={projectForm.actualStartDate || ''} onChange={e => setProjectForm({ ...projectForm, actualStartDate: e.target.value })} />
+          </div>
           {!dossier.isBaselined && (
             <div className="form-row">
               <div className="form-field"><label className="form-label">Original Budget</label><input type="number" step="0.01" className="form-input" value={projectForm.originalBudget || ''} onChange={e => setProjectForm({ ...projectForm, originalBudget: e.target.value })} /></div>
@@ -1102,7 +1115,10 @@ export default function ProjectDossierPage() {
             <div className="form-field"><label className="form-label">Start</label><input type="date" className="form-input" value={phaseForm.plannedStartDate || ''} onChange={e => setPhaseForm({ ...phaseForm, plannedStartDate: e.target.value })} /></div>
             <div className="form-field"><label className="form-label">End</label><input type="date" className="form-input" value={phaseForm.plannedEndDate || ''} onChange={e => setPhaseForm({ ...phaseForm, plannedEndDate: e.target.value })} /></div>
           </div>
-          <div className="form-field"><label className="form-label">Budget</label><input type="number" step="0.01" className="form-input" value={phaseForm.originalBudget || '0'} onChange={e => setPhaseForm({ ...phaseForm, originalBudget: e.target.value })} /></div>
+          <div className="form-row">
+            <div className="form-field"><label className="form-label">Actual Start <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(if started)</span></label><input type="date" className="form-input" value={phaseForm.actualStartDate || ''} onChange={e => setPhaseForm({ ...phaseForm, actualStartDate: e.target.value })} /></div>
+            <div className="form-field"><label className="form-label">Budget</label><input type="number" step="0.01" className="form-input" value={phaseForm.originalBudget || '0'} onChange={e => setPhaseForm({ ...phaseForm, originalBudget: e.target.value })} /></div>
+          </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setPhaseDrawerOpen(false)}>Cancel</button>
             <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
@@ -1153,6 +1169,10 @@ export default function ProjectDossierPage() {
           <div className="form-row">
             <div className="form-field"><label className="form-label">Start</label><input type="date" className="form-input" value={wpForm.plannedStartDate || ''} onChange={e => setWpForm({ ...wpForm, plannedStartDate: e.target.value })} /></div>
             <div className="form-field"><label className="form-label">End</label><input type="date" className="form-input" value={wpForm.plannedEndDate || ''} onChange={e => setWpForm({ ...wpForm, plannedEndDate: e.target.value })} /></div>
+          </div>
+          <div className="form-field">
+            <label className="form-label">Actual Start Date <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(if already underway)</span></label>
+            <input type="date" className="form-input" value={wpForm.actualStartDate || ''} onChange={e => setWpForm({ ...wpForm, actualStartDate: e.target.value })} />
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setWpDrawerOpen(false)}>Cancel</button>

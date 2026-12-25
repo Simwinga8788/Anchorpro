@@ -108,8 +108,9 @@ namespace AnchorPro.Services
                 ProjectManagerId = req.ProjectManagerId,
                 Status = ProjectStatus.Draft,
                 ProgressMethod = req.ProgressMethod,
-                PlannedStartDate = req.PlannedStartDate,
-                PlannedEndDate = req.PlannedEndDate,
+                PlannedStartDate = req.PlannedStartDate.HasValue ? DateTime.SpecifyKind(req.PlannedStartDate.Value, DateTimeKind.Utc) : null,
+                PlannedEndDate = req.PlannedEndDate.HasValue ? DateTime.SpecifyKind(req.PlannedEndDate.Value, DateTimeKind.Utc) : null,
+                ActualStartDate = req.ActualStartDate.HasValue ? DateTime.SpecifyKind(req.ActualStartDate.Value, DateTimeKind.Utc) : null,
                 OriginalBudget = Math.Round(req.OriginalBudget, 2),
                 ContractValue = Math.Round(req.ContractValue, 2),
                 IsBaselined = false,
@@ -160,8 +161,12 @@ namespace AnchorPro.Services
             project.ContractId = req.ContractId;
             project.ProjectManagerId = req.ProjectManagerId;
             project.ProgressMethod = req.ProgressMethod;
-            project.PlannedStartDate = req.PlannedStartDate;
-            project.PlannedEndDate = req.PlannedEndDate;
+            project.PlannedStartDate = req.PlannedStartDate.HasValue ? DateTime.SpecifyKind(req.PlannedStartDate.Value, DateTimeKind.Utc) : null;
+            project.PlannedEndDate = req.PlannedEndDate.HasValue ? DateTime.SpecifyKind(req.PlannedEndDate.Value, DateTimeKind.Utc) : null;
+            if (req.ActualStartDate.HasValue)
+                project.ActualStartDate = DateTime.SpecifyKind(req.ActualStartDate.Value, DateTimeKind.Utc);
+            if (req.ActualEndDate.HasValue)
+                project.ActualEndDate = DateTime.SpecifyKind(req.ActualEndDate.Value, DateTimeKind.Utc);
             if (req.ContractValue.HasValue && req.ContractValue.Value >= 0)
                 project.ContractValue = Math.Round(req.ContractValue.Value, 2);
             if (req.Status.HasValue && req.Status.Value is not (ProjectStatus.OnHold or ProjectStatus.Closed))
